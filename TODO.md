@@ -21,6 +21,15 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 - Kennt keine Nebenlinien; Geschwister stehen nur im Panel rechts.
 - Könnte auf das Stammbaum-Layout der Gesamtansicht umgestellt werden (dann mit Aufklappen).
 
+## Datenpunkte & Quellen
+
+- Panel verlinkt eine Seite ohne eigenen Link auf ihre Verwaltungsseite, nicht auf den Link des Buchs.
+- „Verknüpfen“ in einer Quelle sucht nur im Wert des Datenpunkts, nicht im Namen der Person.
+- Die Liste der Personen zeigt den Beleg-Status nicht.
+- Datenpunkte werden nur in der Verwaltung bearbeitet, nicht im Panel des Stammbaums.
+- Orte sind Freitext, keine eigenen Einträge: „wer wohnte wann unter derselben Adresse“ geht noch nicht.
+- Adressbücher werden Eintrag für Eintrag erfasst; eine Schnellerfassung (ein Jahrgang, mehrere Personen) fehlt.
+
 ## Daten
 
 - In der Datenbank gibt es noch keine Geschwister/Nebenlinien. Kandidaten aus den Notizen:

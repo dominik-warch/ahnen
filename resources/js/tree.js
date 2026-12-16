@@ -1,6 +1,6 @@
 import { createOverview } from './overview';
 
-const { people, families } = JSON.parse(document.getElementById('tree-data').textContent);
+const { people, families, sources } = JSON.parse(document.getElementById('tree-data').textContent);
 const csrf = document.querySelector('meta[name=csrf-token]').content;
 const GENERATIONS = 4;
 
@@ -70,8 +70,33 @@ function node(p, gen, role) {
 const chip = (p) => `<button class="chip ${p.sex ? 'sex-' + p.sex : ''}" data-id="${p.id}">${esc(fullName(p))}${life(p) ? ` <small>${esc(life(p))}</small>` : ''}</button>`;
 const chips = (list) => list.filter(Boolean).map(chip).join('');
 const wrapChips = (list) => { const c = chips(list); return c && `<div class="chips">${c}</div>`; };
-const fact = (label, date, place) => (date || place)
-    ? `<div class="fact"><dt>${label}</dt><dd>${esc(date ?? '')}${place ? `<span class="place">${esc(place)}</span>` : ''}</dd></div>` : '';
+// evidence status of a data point: glyph + label (the label is also the tooltip and the screen-reader text)
+const STATUS = { proven: ['✓', 'Belegt'], hint: ['~', 'Indiz'], unchecked: ['?', 'Ungeprüft'], disproven: ['✕', 'Widerlegt'] };
+const badge = (status) => `<span class="st st-${status}" title="${STATUS[status][1]}" role="img" aria-label="${STATUS[status][1]}">${STATUS[status][0]}</span>`;
+const sourceLinks = (ids) => ids.map((id) => sources[id]).filter(Boolean).map((src) => `<span class="src">
+        <a href="${esc(/^https?:\/\//i.test(src.url ?? '') ? src.url : src.edit_url)}" target="_blank" rel="noopener" title="${esc(src.description ?? '')}">${esc(src.title)}</a>${src.file_url ? ` <a href="${esc(src.file_url)}" target="_blank" rel="noopener">Datei</a>` : ''}
+    </span>`).join('');
+// "Klempner · 1890 · Köln" / "03.04.1858 · Badorf"; on a timeline the date sits in its own column
+const factValue = (v, timeline = false) => {
+    const main = timeline ? [v.value, v.place] : [v.value, v.date, v.place];
+    return `<span class="fv ${v.status === 'disproven' ? 'is-disproven' : ''}">${main.filter(Boolean).map(esc).join(' · ')} ${badge(v.status)}</span>`
+        + (v.note ? `<span class="fnote">${esc(v.note)}</span>` : '')
+        + (v.sources.length ? `<span class="srcs">${sourceLinks(v.sources)}</span>` : '');
+};
+// names already head the panel: list them only when there is more to say (variants, evidence, sources, a note)
+const worthListing = (f) => !['given_name', 'surname'].includes(f.type) || f.values.length > 1 || f.values.some((v) => v.status !== 'unchecked' || v.sources.length || v.note);
+const factList = (facts) => {
+    const rows = (facts ?? []).filter(worthListing).map((f) => {
+        if (f.timeline) {
+            return `<div class="fact"><dt>${esc(f.label)}</dt><dd><ol class="timeline">${f.values.map((v) =>
+                `<li><span class="when">${esc(v.date ?? '')}</span><span>${factValue(v, true)}</span></li>`).join('')}</ol></dd></div>`;
+        }
+        const [main, ...variants] = f.values;
+        return `<div class="fact"><dt>${esc(f.label)}</dt><dd>${factValue(main)}${variants.length
+            ? `<ul class="variants">${variants.map((v) => `<li><span class="muted">auch</span> ${factValue(v)}</li>`).join('')}</ul>` : ''}</dd></div>`;
+    }).join('');
+    return rows && `<dl class="facts">${rows}</dl>`;
+};
 const group = (title, body) => body ? `<section class="group"><h2>${title}</h2>${body}</section>` : '';
 
 function renderPanel() {
@@ -81,7 +106,7 @@ function renderPanel() {
         const kids = chips(f.children.map((c) => people[c]));
         return `<div class="union">
             ${partner ? chip(partner) : '<span class="muted">Partner unbekannt</span>'}
-            ${f.date || f.place ? `<div class="union-meta">⚭ ${esc([f.date, f.place].filter(Boolean).join(', '))}</div>` : ''}
+            ${f.facts?.length ? `<div class="union-meta">${factList(f.facts)}</div>` : ''}
             ${kids ? `<div class="chips kids">${kids}</div>` : ''}
         </div>`;
     }).join('');
@@ -102,7 +127,7 @@ function renderPanel() {
             <h1>${esc(p.surname ?? '(unbekannt)')}</h1>
             ${p.occupation ? `<p class="muted">${esc(p.occupation)}</p>` : ''}
         </header>
-        <dl class="facts">${fact('Geboren', p.birth_date, p.birth_place)}${fact('Gestorben', p.death_date, p.death_place)}</dl>
+        ${factList(p.facts)}
         ${group('Eltern', wrapChips(parentsOf(p)))}
         ${group('Partner & Kinder', unions)}
         ${group('Geschwister', wrapChips(siblingsOf(p)))}

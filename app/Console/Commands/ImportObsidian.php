@@ -5,11 +5,13 @@ namespace App\Console\Commands;
 use App\Models\Family;
 use App\Models\Person;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Imports the Kekulé ancestor tables ("## Ahnenlisten" → "### Linie …") from the Obsidian master note.
  * Kekulé: father of n is 2n, mother is 2n+1. The last column ("Beruf / Links") goes verbatim into notes.
+ * Every value becomes an unchecked primary data point.
  */
 class ImportObsidian extends Command
 {
@@ -32,7 +34,14 @@ class ImportObsidian extends Command
             foreach ($lines as $line => $rows) {
                 $people = [];
                 foreach ($rows as $n => $row) {
-                    $people[$n] = Person::create(self::personAttributes($n, $row));
+                    $a = self::personAttributes($n, $row);
+                    $people[$n] = Person::create(Arr::only($a, ['sex', 'notes']));
+                    $people[$n]->addFacts([
+                        ['type' => 'given_name', 'value' => $a['given_name']],
+                        ['type' => 'surname', 'value' => $a['surname']],
+                        ['type' => 'birth', 'date' => $a['birth_date'], 'place' => $a['birth_place']],
+                        ['type' => 'death', 'date' => $a['death_date'], 'place' => $a['death_place']],
+                    ]);
                 }
                 foreach ($people as $n => $child) {
                     $father = $people[2 * $n] ?? null;
@@ -41,10 +50,10 @@ class ImportObsidian extends Command
                         continue;
                     }
                     [$date, $place] = self::splitDatePlace($rows[2 * $n][3] ?? $rows[2 * $n + 1][3] ?? '');
-                    $family = Family::firstOrCreate(
-                        ['partner1_id' => $father?->id, 'partner2_id' => $mother?->id],
-                        ['marriage_date' => $date, 'marriage_place' => $place],
-                    );
+                    $family = Family::firstOrCreate(['partner1_id' => $father?->id, 'partner2_id' => $mother?->id]);
+                    if ($family->wasRecentlyCreated) {
+                        $family->addFacts([['type' => 'marriage', 'date' => $date, 'place' => $place]]);
+                    }
                     $child->update(['parent_family_id' => $family->id]);
                 }
                 $this->info("$line: ".count($people).' Personen');

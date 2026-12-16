@@ -1,0 +1,136 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\FactStatus;
+use App\FactType;
+use App\Filament\Resources\People\Pages\CreatePerson;
+use App\Models\Fact;
+use App\Models\Person;
+use App\Models\Source;
+use App\Models\User;
+use Filament\Forms\Components\Repeater;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class FactsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_cached_columns_follow_the_primary_variant(): void
+    {
+        $person = Person::create();
+        $person->addFacts([['type' => 'surname', 'value' => 'Visca']]);
+        $variant = $person->facts()->create(['type' => FactType::Surname, 'value' => 'Viska', 'status' => FactStatus::Hint]);
+
+        $this->assertSame('Visca', $person->fresh()->surname, 'a plain variant does not replace the primary value');
+
+        $person->facts()->where('value', 'Visca')->update(['is_primary' => false]);
+        $variant->update(['is_primary' => true]);
+        $this->assertSame('Viska', $person->fresh()->surname);
+
+        $variant->delete();
+        $this->assertSame('Visca', $person->fresh()->surname, 'falls back to the remaining variant');
+
+        $person->facts()->create(['type' => FactType::Birth, 'date' => '1858', 'place' => 'Brühl', 'status' => FactStatus::Disproven]);
+        $person->facts()->create(['type' => FactType::Birth, 'date' => 'um 1859', 'place' => 'Köln']);
+        $this->assertSame(['um 1859', 'Köln'], [$person->fresh()->birth_date, $person->fresh()->birth_place], 'a disproven event is not picked as fallback');
+    }
+
+    public function test_timeline_entries_are_listed_by_year_and_the_latest_is_cached(): void
+    {
+        $person = Person::create();
+        $person->addFacts([
+            ['type' => 'occupation', 'value' => 'Klempner', 'date' => '1890', 'place' => 'Köln-Ehrenfeld'],
+            ['type' => 'occupation', 'value' => 'Büttner', 'date' => 'um 1885'],
+        ]);
+        $person->facts()->update(['is_primary' => false]);
+        $person->syncFactColumns();
+
+        $this->assertSame('Klempner', $person->fresh()->occupation);
+
+        $data = $this->actingAs(User::factory()->create())->get(route('tree'))->viewData('data');
+        $occupation = collect($data['people'][$person->id]['facts'])->firstWhere('type', 'occupation');
+        $this->assertTrue($occupation['timeline']);
+        $this->assertSame(['um 1885', '1890'], array_column($occupation['values'], 'date'));
+    }
+
+    public function test_person_is_created_with_facts_and_a_new_source_in_the_admin(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $source = Source::factory()->create();
+        $undoRepeaterFake = Repeater::fake();
+
+        Livewire::test(CreatePerson::class)
+            ->fillForm([
+                'sex' => 'm',
+                'facts' => [
+                    ['type' => 'given_name', 'value' => 'Heinrich', 'status' => 'unchecked', 'is_primary' => true, 'sources' => []],
+                    ['type' => 'surname', 'value' => 'Viska', 'status' => 'proven', 'is_primary' => true, 'sources' => [$source->id]],
+                    ['type' => 'surname', 'value' => 'Visca', 'status' => 'hint', 'is_primary' => false, 'sources' => []],
+                    ['type' => 'birth', 'value' => '', 'date' => '13.01.1889', 'place' => 'Köln-Ehrenfeld', 'status' => 'proven', 'is_primary' => true, 'sources' => [$source->id]],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $undoRepeaterFake();
+
+        $person = Person::sole();
+        $this->assertSame(['Heinrich', 'Viska', '13.01.1889'], [$person->given_name, $person->surname, $person->birth_date]);
+        $this->assertCount(4, $person->facts);
+        $this->assertSame(['surname', 'birth'], $source->facts()->get()->map(fn (Fact $fact) => $fact->type->value)->all());
+        $this->assertSame(1889, $person->primaryFact(FactType::Birth)->sort_year);
+    }
+
+    public function test_one_source_backs_facts_of_several_people_and_shows_in_the_tree(): void
+    {
+        $source = Source::factory()->create(['title' => 'Kirchenbuch Köln 1884']);
+        $facts = Fact::factory()->count(2)->create(['type' => FactType::Birth, 'value' => null, 'date' => '1884', 'place' => 'Köln']);
+        $source->facts()->attach($facts);
+
+        $data = $this->actingAs(User::factory()->create())->get(route('tree'))->assertOk()->viewData('data');
+
+        foreach ($facts as $fact) {
+            $birth = collect($data['people'][$fact->subject_id]['facts'])->firstWhere('type', 'birth');
+            $this->assertSame([$source->id], $birth['values'][0]['sources']);
+            $this->assertSame('Köln', $birth['values'][0]['place']);
+        }
+        $this->assertSame('Kirchenbuch Köln 1884', $data['sources'][$source->id]['title']);
+    }
+
+    public function test_a_page_cites_with_its_book_and_cannot_contain_its_own_book(): void
+    {
+        $book = Source::factory()->create(['title' => 'Adressbuch Köln 1890']);
+        $page = Source::factory()->create(['title' => 'S. 412', 'parent_id' => $book->id]);
+        $fact = Fact::factory()->create(['type' => FactType::Occupation, 'value' => 'Klempner', 'date' => '1890']);
+        $page->facts()->attach($fact);
+
+        $this->assertSame('Adressbuch Köln 1890 › S. 412', $page->path);
+        $this->assertSame([$page->id], $book->descendantIds());
+
+        $data = $this->actingAs(User::factory()->create())->get(route('tree'))->viewData('data');
+        $this->assertSame('Adressbuch Köln 1890 › S. 412', $data['sources'][$page->id]['title']);
+
+        $book->delete();
+        $this->assertNull($page->fresh()->parent_id, 'deleting a book keeps its pages and their citations');
+        $this->assertSame([$fact->id], $page->facts()->pluck('facts.id')->all());
+    }
+
+    public function test_source_files_are_only_served_to_logged_in_users(): void
+    {
+        Storage::fake('local');
+        $path = UploadedFile::fake()->create('urkunde.pdf', 10, 'application/pdf')->store('sources', 'local');
+        $source = Source::factory()->create(['file_path' => $path, 'file_name' => 'urkunde.pdf']);
+
+        $this->get(route('sources.file', $source))->assertRedirect();
+        $this->actingAs(User::factory()->create())->get(route('sources.file', $source))
+            ->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $source->delete();
+        Storage::disk('local')->assertMissing($path);
+    }
+}

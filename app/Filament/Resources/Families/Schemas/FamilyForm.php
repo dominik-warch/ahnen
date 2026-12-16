@@ -2,10 +2,10 @@
 
 namespace App\Filament\Resources\Families\Schemas;
 
+use App\Filament\Resources\People\Schemas\FactsRepeater;
 use App\Models\Person;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
 
 class FamilyForm
@@ -20,8 +20,7 @@ class FamilyForm
             ->components([
                 Select::make('partner1_id')->label('Partner 1')->options($people)->searchable(),
                 Select::make('partner2_id')->label('Partner 2')->options($people)->searchable(),
-                TextInput::make('marriage_date')->label('Heirat'),
-                TextInput::make('marriage_place')->label('Heiratsort'),
+                FactsRepeater::make(forFamily: true),
                 MarkdownEditor::make('notes')->label('Notizen')->columnSpanFull(),
             ]);
     }

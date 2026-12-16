@@ -17,7 +17,23 @@ php artisan serve --port=8010
 
 - `people`: Personen. Datumsfelder sind **Freitext**, weil Genealogie-Daten unscharf sind („nach 09/1916 (?)“).
   `notes` ist Markdown; `[[Wikilinks]]` öffnen die Notiz in Obsidian (Vault: `OBSIDIAN_VAULT` in `.env`).
-- `families`: zwei Partner + Heirat. Kinder hängen über `people.parent_family_id` an ihrer Herkunftsfamilie.
+- `families`: zwei Partner. Kinder hängen über `people.parent_family_id` an ihrer Herkunftsfamilie.
+- `facts`: **Datenpunkte** einer Person oder Familie, Arten in `app/FactType.php`. Jeder hat **Wert, Datum und Ort**,
+  alle Freitext und optional („um 1890“, „1885–1890“, „nach 09/1916 (?)“).
+  - **Ereignisse** (Geburt, Taufe, Tod, Beerdigung, Heirat …) sind Datum + Ort; mehrere Einträge sind **Varianten**
+    (abweichende Urkunden), einer ist der **Hauptwert**.
+  - **Zeitleisten** (Beruf, Wohnort/Adresse, Konfession, Titel, Erwähnung …) ändern sich im Leben: mehrere Einträge
+    werden nach Jahr sortiert angezeigt, z. B. je Adressbuch-Jahrgang ein Beruf und eine Adresse.
+  - Namen und Werte wie Taufpaten: mehrere Einträge sind Varianten (Schreibweisen).
+  - Jeder Datenpunkt hat einen **Beleg-Status**: Belegt ✓, Indiz ~, Ungeprüft ?, Widerlegt ✕.
+  - Die alten Spalten (`people.surname`, `birth_date`, `families.marriage_date` …) sind nur noch ein Cache des
+    Hauptwerts, damit Listen sortieren/suchen können. Sie werden beim Speichern eines Datenpunkts aktualisiert.
+- `sources`: **Quellen** mit Titel, Beschreibung, Link und optional Datei (PDF/Bild, privat unter
+  `storage/app/private/sources`, nur eingeloggt abrufbar). Quellen lassen sich **verschachteln** („Gehört zu“):
+  Adressbuch Köln 1890 › S. 412, Archiv › Register › Eintrag. Datenpunkte verweisen meist auf die unterste Ebene
+  (die Seite); die übergeordnete Quelle zeigt ihre Seiten samt der Personen darauf und legt neue Seiten an
+  („Unterquelle anlegen“). Eine Quelle kann beliebig viele Datenpunkte belegen, auch über mehrere Personen hinweg:
+  in der Person beim Datenpunkt wählen oder in der Quelle „Verknüpfen“.
 
 ## Import
 

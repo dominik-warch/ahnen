@@ -2,12 +2,25 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasFacts;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Family extends Model
 {
+    use HasFacts;
+
+    /**
+     * Columns that cache a field of the primary data point of a type.
+     *
+     * @var array<string, array{0: string, 1: 'value'|'date'|'place'}>
+     */
+    public const CACHED_FACTS = [
+        'marriage_date' => ['marriage', 'date'],
+        'marriage_place' => ['marriage', 'place'],
+    ];
+
     protected $guarded = ['id'];
 
     public function partner1(): BelongsTo
