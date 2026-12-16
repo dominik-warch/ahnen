@@ -26,7 +26,8 @@ export function createOverview({ people, families, card, vertical = false }) {
         .filter((p) => !withChildren.has(p.id) && (families[p.parent_family_id]?.children[0] ?? p.id) === p.id)
         .map((p) => p.id);
 
-    const collapsed = new Set();
+    const foldable = Object.keys(people).map(Number).filter((id) => parentsOf(id).length);
+    const collapsed = new Set(foldable); // start folded, the focused person's line gets unfolded in show()
 
     /** Places contours side by side as close as they fit; returns each one's offset and the merged contour. */
     function pack(contours, gap, far) {
@@ -95,7 +96,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     function twig(s) {
         if (!parentsOf(s.id).length) return '';
         const shut = collapsed.has(s.id);
-        const [x, y] = vertical ? [s.x, s.y - H / 2] : [s.x + W / 2, s.y];
+        const [x, y] = vertical ? [s.x, s.y - H / 2 - 14] : [s.x + W / 2 + 18, s.y]; // just outside the card, on the line to the parents
         const verb = shut ? 'aufklappen' : 'zuklappen';
         return `<button class="twig ${shut ? 'shut' : ''}" data-toggle="${s.id}" style="left:${x}px;top:${y}px"
             aria-label="Vorfahren ${verb}" title="Vorfahren ${verb}">${shut ? `+${ancestorsOf(s.id).size}` : '−'}</button>`;
@@ -108,6 +109,7 @@ export function createOverview({ people, families, card, vertical = false }) {
             <button data-zoom="in" aria-label="Hineinzoomen">+</button>
             <button data-zoom="out" aria-label="Herauszoomen">−</button>
             <button data-zoom="fit">Alles</button>
+            <button data-zoom="fold" class="fold-all"></button>
         </div>`;
     const world = el.querySelector('.world');
     const view = { x: 0, y: 0, k: 1 };
@@ -122,6 +124,7 @@ export function createOverview({ people, families, card, vertical = false }) {
             .replace('<button ', `<button style="left:${s.x - W / 2}px;top:${s.y - H / 2}px" `)).join('');
         world.style.width = `${gw}px`;
         world.style.height = `${gh}px`;
+        el.querySelector('.fold-all').textContent = collapsed.size ? 'Alle ausklappen' : 'Alle einklappen';
         world.innerHTML = `<svg width="${gw}" height="${gh}" aria-hidden="true">${edges}</svg>${cards}${spots.map(twig).join('')}`;
         highlight();
     }
@@ -246,7 +249,13 @@ export function createOverview({ people, families, card, vertical = false }) {
             return;
         }
         const z = e.target.closest('[data-zoom]')?.dataset.zoom;
-        if (z === 'fit') fit();
+        if (z === 'fold') {
+            const foldAll = !collapsed.size;
+            collapsed.clear();
+            if (foldAll) foldable.forEach((id) => collapsed.add(id));
+            draw();
+            fit();
+        } else if (z === 'fit') fit();
         else if (z) zoomBy(z === 'in' ? 1.4 : 1 / 1.4);
     }, true);
 
