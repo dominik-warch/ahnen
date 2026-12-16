@@ -19,7 +19,10 @@ class User extends Authenticatable implements FilamentUser
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
-    /** Private single-household app without self-registration: every account may use the admin panel. */
+    /**
+     * Accounts exist only when created on the console (`php artisan make:filament-user`): the panel has no
+     * registration or password reset and there is no user management in the UI, so every account is an admin.
+     */
     public function canAccessPanel(Panel $panel): bool
     {
         return true;

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Person;
 use App\Models\User;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -42,6 +43,18 @@ class AhnenTest extends TestCase
 
         // second run must not duplicate
         $this->artisan('ahnen:import-obsidian', ['file' => $file])->assertFailed();
+    }
+
+    public function test_accounts_can_only_come_from_the_console(): void
+    {
+        $panel = Filament::getPanel('admin');
+        $this->assertFalse($panel->hasRegistration(), 'no self-registration');
+        $this->assertFalse($panel->hasPasswordReset(), 'no password reset by mail');
+        $this->assertFalse($panel->hasEmailVerification());
+        $this->assertNotContains(User::class, collect(Filament::getPanel('admin')->getResources())->map(fn (string $resource) => $resource::getModel())->all(), 'no user management in the UI');
+
+        $this->seed();
+        $this->assertSame(0, User::count(), 'the seeder must not create a login with a known password');
     }
 
     public function test_tree_requires_login_and_notes_are_escaped(): void

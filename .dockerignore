@@ -1,0 +1,44 @@
+# VCS / tooling
+.git
+.github
+.gitattributes
+.editorconfig
+.claude
+.mcp.json
+boost.json
+
+# Dependencies (rebuilt inside the image)
+node_modules
+vendor
+
+# Build output (regenerated)
+public/build
+public/hot
+
+# Local env & secrets
+.env
+.env.*
+!.env.example
+
+# Dev database (never ship it: it holds the family data) + volatile runtime state
+database/*.sqlite
+database/*.sqlite-*
+storage/*.sqlite
+storage/database
+storage/app/private/*
+storage/app/public/*
+storage/logs/*.log
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*.php
+
+# Not needed in the runtime image
+tests
+phpunit.xml
+*.md
+docker-compose.yml
+
+# OS cruft
+.DS_Store
+.impeccable
+.phpunit.result.cache

@@ -24,5 +24,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // short, rename-proof names in facts.subject_type
         Relation::enforceMorphMap(['person' => Person::class, 'family' => Family::class]);
+
+        // source scans may be up to 20 MB (SourceForm); Livewire's temporary uploads stop at 12 MB by default
+        config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'max:20480']]);
     }
 }

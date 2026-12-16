@@ -144,6 +144,7 @@ function renderPanel() {
 
 function render({ center = true } = {}) {
     const p = people[focusId];
+    if (!p) return; // empty tree: the welcome text stays
     document.title = `${fullName(p)} · Ahnen`;
     document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
     document.querySelectorAll('[data-dir]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dir === dir));
@@ -279,5 +280,12 @@ window.addEventListener('popstate', (e) => {
     if (e.state?.mode && e.state.mode !== mode) setMode(e.state.mode);
     go(e.state?.id ?? initial, { push: false });
 });
-history.replaceState({ id: focusId, mode }, '', url());
-render();
+if (Object.keys(people).length) {
+    history.replaceState({ id: focusId, mode }, '', url());
+    render();
+} else {
+    // fresh install: nothing to draw yet
+    chart.innerHTML = `<div class="empty"><h1>Noch niemand im Stammbaum</h1>
+        <p>Lege die erste Person in der <a href="/admin/people/create">Verwaltung</a> an
+        oder importiere die Ahnenliste mit <code>php artisan ahnen:import-obsidian</code>.</p></div>`;
+}

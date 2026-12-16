@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  */
 class ImportObsidian extends Command
 {
-    protected $signature = 'ahnen:import-obsidian {file : Pfad zu Ahnenforschung.md}';
+    protected $signature = 'ahnen:import-obsidian {file : Pfad zu Ahnenforschung.md, oder - für die Standardeingabe}';
 
     protected $description = 'Ahnenlisten (Kekulé-Tabellen) aus der Obsidian-Notiz importieren';
 
@@ -28,7 +28,9 @@ class ImportObsidian extends Command
             return self::FAILURE;
         }
 
-        $lines = self::parse(file_get_contents($this->argument('file')));
+        $file = $this->argument('file');
+        // "-" reads stdin, so a server container can be fed without copying the note in first
+        $lines = self::parse(file_get_contents($file === '-' ? 'php://stdin' : $file));
 
         DB::transaction(function () use ($lines) {
             foreach ($lines as $line => $rows) {

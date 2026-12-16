@@ -13,6 +13,33 @@ php artisan ahnen:import-obsidian "/pfad/zu/Ahnenforschung.md"
 php artisan serve --port=8010
 ```
 
+**Zugang:** Konten gibt es nur über die Konsole (`php artisan make:filament-user`). Es gibt keine Selbstregistrierung,
+kein „Passwort vergessen“ und keine Benutzerverwaltung in der Oberfläche; jedes Konto darf alles. Passwort ändern oder
+Konto löschen ebenfalls auf der Konsole, z. B. mit `php artisan tinker`.
+
+## Betrieb (Docker)
+
+CI (`.github/workflows/`): `tests` (PHPUnit), `linter` (Pint) und `docker` (Image nach
+`ghcr.io/<owner>/<repo>` mit den Tags `main`, `<kurz-sha>` und bei `v1.2.3`-Tags die Version). Das Image enthält
+nur Code; Datenbank und hochgeladene Quelldateien liegen im Volume `ahnen-data` auf dem Server.
+
+Auf dem Server (hinter einem Reverse-Proxy mit TLS, der auf Port 8080 weiterleitet):
+
+```bash
+cp .env.docker.example .env        # APP_URL, AHNEN_IMAGE=ghcr.io/<owner>/ahnen:main eintragen
+docker compose run --rm app php artisan key:generate --show   # Ausgabe als APP_KEY in .env
+docker compose pull && docker compose up -d
+docker compose exec app php artisan make:filament-user        # eigenes Konto anlegen
+docker compose exec -T app php artisan ahnen:import-obsidian - < "Ahnenforschung.md"   # optional, nur in leere DB
+```
+
+Update: `docker compose pull && docker compose up -d` (Migrationen laufen beim Start).
+Backup: das Volume sichern, z. B.
+`docker compose exec app sqlite3 storage/database/database.sqlite ".backup storage/backup.sqlite"` und dann
+`storage/backup.sqlite` sowie `storage/app/private/sources` vom Volume kopieren.
+
+Die lokale Entwicklungs-DB **nicht** hochkopieren: sie enthält Test-Konten. Online lieber frisch importieren.
+
 ## Datenmodell
 
 - `people`: Personen. Datumsfelder sind **Freitext**, weil Genealogie-Daten unscharf sind („nach 09/1916 (?)“).
