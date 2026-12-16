@@ -1,0 +1,258 @@
+import { createOverview } from './overview';
+
+const { people, families } = JSON.parse(document.getElementById('tree-data').textContent);
+const csrf = document.querySelector('meta[name=csrf-token]').content;
+const GENERATIONS = 4;
+
+const chart = document.getElementById('chart');
+const panel = document.getElementById('panel');
+const q = document.getElementById('q');
+const results = document.getElementById('results');
+
+const params = new URLSearchParams(location.search);
+const initial = Number(params.get('p'));
+let focusId = people[initial] ? initial : Number(Object.keys(people)[0]);
+let mode = params.get('v') === 'gesamt' ? 'gesamt' : 'tafel';
+let editing = false;
+// orientation is a per-viewer preference, not part of the shared link
+const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+let dir = stored('ahnen.dir') === 'v' ? 'v' : 'h';
+let overview = null;
+const url = () => `?p=${focusId}${mode === 'gesamt' ? '&v=gesamt' : ''}`;
+
+// ---------- data helpers ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const year = (d) => d?.match(/\b(1\d{3}|20\d{2})\b/)?.[1] ?? '';
+// "nach 06.07.1884" → "n. 1884", "03.04.1858 (?)" → "1858?": never shorten a fuzzy date into a precise-looking one
+const fuzzyYear = (d) => {
+    const y = year(d);
+    if (!y) return '';
+    const q = d.match(/^\s*(nach|vor|um|ca\.?|etwa)\b/i)?.[1].toLowerCase();
+    const prefix = { nach: 'n. ', vor: 'v. ', um: 'um ', 'ca.': 'ca. ', ca: 'ca. ', etwa: 'ca. ' }[q] ?? '';
+    return prefix + y + (d.includes('?') ? '?' : '');
+};
+const fullName = (p) => [p.given_name, p.surname].filter(Boolean).join(' ') || '(unbekannt)';
+const norm = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const life = (p) => {
+    const b = fuzzyYear(p.birth_date), d = fuzzyYear(p.death_date);
+    if (b && d) return `${b} – ${d}`;
+    return b ? `* ${b}` : d ? `† ${d}` : '';
+};
+const parentsOf = (p) => {
+    const f = families[p?.parent_family_id];
+    return f ? [people[f.p1], people[f.p2]] : [];
+};
+const unionsOf = (id) => Object.values(families).filter((f) => f.p1 === id || f.p2 === id);
+const childrenOf = (id) => unionsOf(id).flatMap((f) => f.children.map((c) => people[c]));
+const siblingsOf = (p) => (families[p.parent_family_id]?.children ?? []).filter((c) => c !== p.id).map((c) => people[c]);
+
+// ---------- pedigree chart ----------
+function card(p, gen) {
+    const more = gen === GENERATIONS - 1 && parentsOf(p).some(Boolean);
+    return `<button class="card ${p.sex ? 'sex-' + p.sex : ''} ${gen === 0 ? 'is-focus' : ''}" data-id="${p.id}" style="view-transition-name:p${p.id}">
+        <span class="given">${esc(p.given_name ?? '')}</span>
+        <span class="sur">${esc(p.surname ?? '')}</span>
+        <span class="meta">${life(p) ? `<span>${esc(life(p))}</span>` : ''}${p.birth_place ? `<span class="place">${esc(p.birth_place)}</span>` : ''}</span>
+        ${more ? '<span class="more" title="weitere Vorfahren">›</span>' : ''}
+    </button>`;
+}
+
+function node(p, gen, role) {
+    if (!p) return `<div class="node"><div class="card ghost">${role} unbekannt</div></div>`;
+    const [fa, mo] = parentsOf(p);
+    const parents = gen < GENERATIONS - 1 && (fa || mo)
+        ? `<div class="parents">${node(fa, gen + 1, 'Vater')}${node(mo, gen + 1, 'Mutter')}</div>`
+        : '';
+    return `<div class="node">${card(p, gen)}${parents}</div>`;
+}
+
+// ---------- detail panel ----------
+const chip = (p) => `<button class="chip ${p.sex ? 'sex-' + p.sex : ''}" data-id="${p.id}">${esc(fullName(p))}${life(p) ? ` <small>${esc(life(p))}</small>` : ''}</button>`;
+const chips = (list) => list.filter(Boolean).map(chip).join('');
+const wrapChips = (list) => { const c = chips(list); return c && `<div class="chips">${c}</div>`; };
+const fact = (label, date, place) => (date || place)
+    ? `<div class="fact"><dt>${label}</dt><dd>${esc(date ?? '')}${place ? `<span class="place">${esc(place)}</span>` : ''}</dd></div>` : '';
+const group = (title, body) => body ? `<section class="group"><h2>${title}</h2>${body}</section>` : '';
+
+function renderPanel() {
+    const p = people[focusId];
+    const unions = unionsOf(p.id).map((f) => {
+        const partner = people[f.p1 === p.id ? f.p2 : f.p1];
+        const kids = chips(f.children.map((c) => people[c]));
+        return `<div class="union">
+            ${partner ? chip(partner) : '<span class="muted">Partner unbekannt</span>'}
+            ${f.date || f.place ? `<div class="union-meta">⚭ ${esc([f.date, f.place].filter(Boolean).join(', '))}</div>` : ''}
+            ${kids ? `<div class="chips kids">${kids}</div>` : ''}
+        </div>`;
+    }).join('');
+
+    const notes = editing
+        ? `<textarea id="notes-input" rows="14" aria-label="Notiz (Markdown)">${esc(p.notes ?? '')}</textarea>
+           <div class="note-actions">
+             <button class="btn primary" data-action="save">Speichern <kbd>Strg ↵</kbd></button>
+             <button class="btn" data-action="cancel">Abbrechen <kbd>Esc</kbd></button>
+             <span class="hint">Markdown, [[Wikilinks]] öffnen Obsidian</span>
+           </div>`
+        : `<div class="notes prose">${p.notes_html || '<p class="muted">Noch keine Notiz.</p>'}</div>
+           <button class="btn" data-action="edit">Notiz bearbeiten <kbd>e</kbd></button>`;
+
+    panel.innerHTML = `
+        <header class="person">
+            <p class="given">${esc(p.given_name ?? '')}</p>
+            <h1>${esc(p.surname ?? '(unbekannt)')}</h1>
+            ${p.occupation ? `<p class="muted">${esc(p.occupation)}</p>` : ''}
+        </header>
+        <dl class="facts">${fact('Geboren', p.birth_date, p.birth_place)}${fact('Gestorben', p.death_date, p.death_place)}</dl>
+        ${group('Eltern', wrapChips(parentsOf(p)))}
+        ${group('Partner & Kinder', unions)}
+        ${group('Geschwister', wrapChips(siblingsOf(p)))}
+        <section class="group"><h2>Notizen</h2>${notes}</section>
+        <a class="edit-link" href="${esc(p.edit_url)}">In der Verwaltung bearbeiten ↗</a>`;
+
+    panel.querySelectorAll('.notes a[href^="http"]').forEach((a) => Object.assign(a, { target: '_blank', rel: 'noopener' }));
+    if (editing) {
+        const ta = document.getElementById('notes-input');
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+    }
+}
+
+function render({ center = true } = {}) {
+    const p = people[focusId];
+    document.title = `${fullName(p)} · Ahnen`;
+    document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+    document.querySelectorAll('[data-dir]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dir === dir));
+    document.querySelectorAll('.k-up').forEach((k) => { k.textContent = dir === 'v' ? '↑' : '→'; });
+    document.querySelectorAll('.k-down').forEach((k) => { k.textContent = dir === 'v' ? '↓' : '←'; });
+    chart.classList.toggle('is-overview', mode === 'gesamt');
+    if (mode === 'gesamt') {
+        overview ??= createOverview({ people, families, card, vertical: dir === 'v' });
+        if (overview.el.parentNode !== chart) chart.replaceChildren(overview.el);
+        overview.show(focusId, { center });
+        renderPanel();
+        return;
+    }
+    const draw = () => {
+        chart.innerHTML = `<div class="tree ${dir === 'v' ? 'vertical' : ''}">${node(p, 0)}</div>`;
+        chart.querySelector('.is-focus').scrollIntoView({ block: 'nearest', inline: 'center' });
+        renderPanel();
+    };
+    document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? document.startViewTransition(draw)
+        : draw();
+}
+
+/** center: false when the click came from the canvas, so the camera stays where the user put it. */
+function go(id, { push = true, center = true } = {}) {
+    if (!people[id] || id === focusId) return;
+    focusId = id;
+    editing = false;
+    if (push) history.pushState({ id, mode }, '', url());
+    render({ center });
+}
+
+function setMode(m) {
+    if (m === mode) return;
+    mode = m;
+    history.replaceState({ id: focusId, mode }, '', url());
+    render({ center: false });
+}
+
+function setDir(d) {
+    if (d === dir) return;
+    dir = d;
+    try { localStorage.setItem('ahnen.dir', d); } catch { /* private window: just not remembered */ }
+    overview = null; // dagre layout depends on the direction, rebuild on next show
+    render({ center: false });
+}
+
+async function saveNotes() {
+    const ta = document.getElementById('notes-input');
+    const res = await fetch(`/people/${focusId}/notes`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        body: JSON.stringify({ notes: ta.value }),
+    });
+    if (!res.ok) {
+        // keep the textarea (and the user's text) on screen when saving fails
+        alert(`Speichern fehlgeschlagen (${res.status}). Der Text bleibt im Editor.`);
+        return;
+    }
+    people[focusId] = await res.json();
+    editing = false;
+    renderPanel();
+}
+
+// ---------- search ----------
+let hits = [], active = 0;
+function search() {
+    const terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
+    hits = terms.length ? Object.values(people)
+        .filter((p) => terms.every((t) => norm(`${fullName(p)} ${p.birth_place ?? ''}`).includes(t)))
+        .sort((a, b) => (a.surname ?? '').localeCompare(b.surname ?? '') || (year(a.birth_date) - year(b.birth_date)))
+        .slice(0, 8) : [];
+    active = 0;
+    results.hidden = !hits.length;
+    results.innerHTML = hits.map((p, i) => `<li role="option" class="${i === active ? 'active' : ''}" data-id="${p.id}">
+        <span>${esc(fullName(p))}</span><small>${esc(life(p))}</small></li>`).join('');
+}
+function closeSearch() {
+    q.value = '';
+    results.hidden = true;
+    q.blur();
+}
+q.addEventListener('input', search);
+q.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length;
+        [...results.children].forEach((li, i) => li.classList.toggle('active', i === active));
+    } else if (e.key === 'Enter' && hits[active]) {
+        go(hits[active].id);
+        closeSearch();
+    } else if (e.key === 'Escape') {
+        closeSearch();
+    }
+});
+
+// ---------- events ----------
+document.addEventListener('click', (e) => {
+    const target = e.target.closest('[data-id], [data-action], [data-mode], [data-dir]');
+    if (!target) return;
+    if (target.dataset.id) {
+        go(Number(target.dataset.id), { center: !target.closest('.overview') });
+        closeSearch();
+    }
+    if (target.dataset.mode) setMode(target.dataset.mode);
+    if (target.dataset.dir) setDir(target.dataset.dir);
+    const action = target.dataset.action;
+    if (action === 'edit' || action === 'cancel') { editing = action === 'edit'; renderPanel(); }
+    if (action === 'save') saveNotes();
+});
+
+document.addEventListener('keydown', (e) => {
+    if (e.target.id === 'notes-input') {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveNotes();
+        if (e.key === 'Escape') { editing = false; renderPanel(); }
+        return;
+    }
+    if (e.target.matches('input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    const p = people[focusId];
+    const [fa, mo] = parentsOf(p);
+    if (e.key === '/') { e.preventDefault(); q.focus(); }
+    else if (e.key === (dir === 'v' ? 'ArrowUp' : 'ArrowRight')) { e.preventDefault(); go((e.shiftKey ? mo : fa)?.id); }
+    else if (e.key === (dir === 'v' ? 'ArrowDown' : 'ArrowLeft')) { e.preventDefault(); go(childrenOf(p.id)[0]?.id); }
+    else if (e.key === 'e') { e.preventDefault(); editing = true; renderPanel(); }
+    else if (e.key === 'g') setMode(mode === 'gesamt' ? 'tafel' : 'gesamt');
+    else if (e.key === 'o') setDir(dir === 'v' ? 'h' : 'v');
+    else if (mode === 'gesamt' && e.key === '0') overview.fit();
+    else if (mode === 'gesamt' && (e.key === '+' || e.key === '=')) overview.zoomBy(1.4);
+    else if (mode === 'gesamt' && e.key === '-') overview.zoomBy(1 / 1.4);
+});
+
+window.addEventListener('popstate', (e) => {
+    if (e.state?.mode && e.state.mode !== mode) setMode(e.state.mode);
+    go(e.state?.id ?? initial, { push: false });
+});
+history.replaceState({ id: focusId, mode }, '', url());
+render();
