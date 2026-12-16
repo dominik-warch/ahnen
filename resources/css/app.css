@@ -255,10 +255,20 @@ body:not(:has(.chart.is-overview)) .only-overview { display: none; }
 .world svg { position: absolute; inset: 0; overflow: visible; }
 .world .card, .world .card.is-focus { position: absolute; width: 200px; height: 62px; padding: .5rem .8rem; justify-content: center; }
 .world .card.is-focus .sur { font-size: 1.05rem; }
-.edge { fill: none; stroke: var(--line); stroke-width: 1.5; transition: stroke .2s; }
-.union-dot { fill: var(--line); }
+.edge { fill: none; stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: 1.5; stroke-linecap: square; }
 .edge.hot { stroke: var(--accent); stroke-width: 2.25; }
-.union-dot.hot { fill: var(--accent); }
+/* fold / unfold a branch, sitting on the edge where the line to the parents leaves the card */
+.twig {
+    position: absolute; z-index: 1; translate: -50% -50%;
+    min-width: 1.35rem; height: 1.35rem; padding: 0 .35rem;
+    display: grid; place-items: center;
+    font: 600 .7rem/1 var(--font-sans); color: var(--muted);
+    background: var(--card); border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
+}
+.twig:hover { color: var(--accent); border-color: var(--accent); }
+.twig.shut { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); }
+.overview.dragging .twig { pointer-events: none; }
+.world.far .twig { display: none; }
 /* far away: only big surnames, so the whole family stays readable */
 .world.far .card .given, .world.far .card .meta { display: none; }
 .world.far .card .sur { font-size: 2.1rem; line-height: 1; }

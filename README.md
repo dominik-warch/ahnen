@@ -27,7 +27,7 @@ Die Spalte „Beruf / Links“ wird unverändert in die Notizen übernommen. Lä
 ## Ansichten
 
 - **Ahnentafel**: 4 Generationen ab der gewählten Person.
-- **Gesamt**: alle Personen auf einer Leinwand (Layout: dagre, Vorfahren rechts). Ziehen = bewegen, Mausrad/Pinch = zoomen,
+- **Gesamt**: alle Ahnenlinien als Stammbaum auf einer Leinwand; Eltern stehen als Paar beim Kind, jeder Ast lässt sich mit dem Knopf an der Karte zu- und aufklappen. Ziehen = bewegen, Mausrad/Pinch = zoomen,
   Trackpad-Scrollen = bewegen. Weit herausgezoomt zeigt sie nur noch Nachnamen.
 - Beide Ansichten gibt es **horizontal** (Vorfahren rechts) und **vertikal** (Vorfahren oben); Umschalter ↔/↕ oben
   oder `o`. Die Wahl merkt sich der Browser.

@@ -162,7 +162,7 @@ function setDir(d) {
     if (d === dir) return;
     dir = d;
     try { localStorage.setItem('ahnen.dir', d); } catch { /* private window: just not remembered */ }
-    overview = null; // dagre layout depends on the direction, rebuild on next show
+    overview = null; // layout depends on the direction, rebuild on next show
     render({ center: false });
 }
 
