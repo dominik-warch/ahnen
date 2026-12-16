@@ -1,0 +1,28 @@
+# TODO
+
+Bekannte Lücken, bewusst noch nicht gebaut.
+
+## Gesamtansicht (Stammbaum)
+
+- **Halbgeschwister:** Kinder aus einer zweiten Ehe einer Person der direkten Linie werden nicht gezeichnet
+  (nur Geschwister aus derselben Elternfamilie).
+- **Herkunft eingeheirateter Partner:** Eltern und Vorfahren von Partnern in Nebenlinien erscheinen nicht.
+- **Ahnenschwund:** Ein Vorfahr, der über zwei Linien vorkommt, erscheint zweimal.
+- **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. kinderloser Partner aus einer zweiten Ehe),
+  wird als eigener Baum neben die anderen gestellt.
+- **Klappzustand** wird nicht gespeichert; nach Neuladen oder Drehen (`o`) ist wieder alles eingeklappt.
+- **Klappen ist nicht animiert**, die Karten springen an ihre neue Stelle.
+- **Mausrad vs. Trackpad** wird heuristisch erkannt und kann bei manchen Trackpads danebenliegen.
+  Abhilfe wäre ein Schalter.
+- Pinch-Zoom ist auf echten Touch-Geräten nicht getestet.
+
+## Ahnentafel
+
+- Kennt keine Nebenlinien; Geschwister stehen nur im Panel rechts.
+- Könnte auf das Stammbaum-Layout der Gesamtansicht umgestellt werden (dann mit Aufklappen).
+
+## Daten
+
+- In der Datenbank gibt es noch keine Geschwister/Nebenlinien. Kandidaten aus den Notizen:
+  Heinrich Viska (* 13.01.1889 Köln-Ehrenfeld) und Josef Friedrich Visca (1891/92), vermutlich Brüder von Artur.
+- GEDCOM-Import für die übrigen Personen aus Ancestry (braucht die Exportdatei).

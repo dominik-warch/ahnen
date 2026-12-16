@@ -273,6 +273,7 @@ body:not(:has(.chart.is-overview)) .only-overview { display: none; }
 }
 .twig:hover { color: var(--accent); border-color: var(--accent); }
 .twig.shut { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); }
+.twig.sib { border-radius: .35rem; } /* square-ish: siblings, round: ancestors */
 .overview.dragging .twig { pointer-events: none; }
 .world.far .twig { display: none; }
 /* far away: only big surnames, so the whole family stays readable */

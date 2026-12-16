@@ -2,104 +2,213 @@ const W = 200, H = 74, M = 80; // keep in sync with .world .card in app.css
 const MIN_K = 0.08, MAX_K = 2.5;
 
 /**
- * Whole-family canvas laid out as a pedigree: every person's parents sit as a couple on the
- * ancestor side (right, or on top when vertical), subtrees packed tightly against each other.
- * Every branch can be folded. Free pan/zoom via one CSS transform.
+ * Whole-family canvas laid out as a family tree. The direct lines ("line" people: everyone
+ * childless that nobody else covers, plus all their ancestors) form the spine: parents sit as a
+ * couple on the ancestor side (right, or on top when vertical). Each line family can also show
+ * its other children with their partners and descendants (the side lines). Subtrees are packed
+ * against each other by per-generation contours. Ancestors and side lines fold independently.
  */
 export function createOverview({ people, families, card, vertical = false }) {
     const SPAN = vertical ? W : H; // card size along the sibling axis
-    const STEP = vertical ? H + 64 : W + 56; // distance between generations
-    const GAP = vertical ? 14 : 10; // between the two partners of a couple
+    const STEP = vertical ? H + 80 : W + 96; // distance between generations, room for two toggles
+    const GAP = vertical ? 14 : 10; // between partners
+    const SIB = GAP * 2; // between siblings
     const FAR = vertical ? 44 : 30; // between unrelated branches
 
+    const famList = Object.values(families);
     const parentsOf = (id) => {
         const f = families[people[id]?.parent_family_id];
         return f ? [f.p1, f.p2].filter((p) => people[p]) : [];
     };
+    const unionsOf = (id) => famList.filter((f) => f.p1 === id || f.p2 === id);
     const ancestorsOf = (id, seen = new Set()) => {
         parentsOf(id).filter((p) => !seen.has(p)).forEach((p) => ancestorsOf(p, seen.add(p)));
         return seen;
     };
-    const withChildren = new Set(Object.values(families).filter((f) => f.children.length).flatMap((f) => [f.p1, f.p2]));
-    // shortcut: siblings of a line (all but the first child) are left off the canvas, they show in the panel; draw them once people add many
-    const roots = Object.values(people)
-        .filter((p) => !withChildren.has(p.id) && (families[p.parent_family_id]?.children[0] ?? p.id) === p.id)
-        .map((p) => p.id);
+    const birth = (id) => Number(people[id].birth_date?.match(/\b(1\d{3}|20\d{2})\b/)?.[1] ?? Infinity);
+    const byBirth = (ids) => [...ids].sort((a, b) => birth(a) - birth(b));
 
-    const foldable = Object.keys(people).map(Number).filter((id) => parentsOf(id).length);
+    // ---------- who forms the spine ----------
+    const line = new Set(), covered = new Set(), roots = [];
+    const cover = (id) => unionsOf(id).forEach((f) => {
+        if (!line.has(id)) [f.p1, f.p2].filter((p) => people[p]).forEach((p) => covered.add(p)); // side-line partners
+        f.children.filter((c) => !covered.has(c)).forEach((c) => { covered.add(c); cover(c); });
+    });
+    Object.values(people).forEach((p) => {
+        if (covered.has(p.id) || unionsOf(p.id).some((f) => f.children.length)) return;
+        roots.push(p.id);
+        const spine = [p.id, ...ancestorsOf(p.id)];
+        spine.forEach((id) => line.add(id));
+        spine.forEach((id) => { covered.add(id); cover(id); });
+    });
+    const sideKids = (f) => f.children.filter((c) => !line.has(c));
+    const foldable = [...line].filter((id) => parentsOf(id).length);
+    const sideFams = famList.filter((f) => f.children.some((c) => line.has(c)) && sideKids(f).length).map((f) => f.id);
+
     const collapsed = new Set(foldable); // start folded, the focused person's line gets unfolded in show()
+    const openFams = new Set();
 
-    /** Places contours side by side as close as they fit; returns each one's offset and the merged contour. */
-    function pack(contours, gap, far) {
-        const offsets = [], merged = [];
+    // ---------- contours: Map(generation → {lo, hi}) along the sibling axis ----------
+    const shiftC = (c, dx, dd = 0) => new Map([...c].map(([d, r]) => [d + dd, { lo: r.lo + dx, hi: r.hi + dx }]));
+    const merge = (a, b) => {
+        const m = new Map(a);
+        b.forEach((r, d) => {
+            const o = m.get(d);
+            m.set(d, o ? { lo: Math.min(o.lo, r.lo), hi: Math.max(o.hi, r.hi) } : r);
+        });
+        return m;
+    };
+    /** Smallest offset that puts b to the right of a in every shared generation (-Infinity if none is shared). */
+    const clearance = (a, b, gapAt) => {
+        let dx = -Infinity;
+        b.forEach((r, d) => { if (a.has(d)) dx = Math.max(dx, a.get(d).hi - r.lo + gapAt(d)); });
+        return dx;
+    };
+    function pack(contours, gapAt) {
+        const offsets = [];
+        let merged = new Map();
         contours.forEach((c) => {
-            const dx = offsets.length
-                ? Math.max(...c.slice(0, merged.length).map((r, d) => merged[d].hi - r.lo + (d ? far : gap)))
-                : 0;
+            const dx = offsets.length ? Math.max(clearance(merged, c, gapAt), offsets.at(-1)) : 0;
             offsets.push(dx);
-            c.forEach((r, d) => {
-                merged[d] = merged[d]
-                    ? { lo: Math.min(merged[d].lo, r.lo + dx), hi: Math.max(merged[d].hi, r.hi + dx) }
-                    : { lo: r.lo + dx, hi: r.hi + dx };
-            });
+            merged = merge(merged, shiftC(c, dx));
         });
         return { offsets, contour: merged };
     }
+    const cardContour = () => new Map([[0, { lo: -SPAN / 2, hi: SPAN / 2 }]]);
 
-    function build(id, path) {
-        const parents = collapsed.has(id) ? [] : parentsOf(id).filter((p) => !path.has(p)); // path guards bad data loops
-        const subs = parents.map((p) => build(p, new Set(path).add(id)));
-        const { offsets, contour } = pack(subs.map((s) => s.contour), GAP, FAR);
-        const mid = subs.length ? (offsets[0] + offsets[offsets.length - 1]) / 2 : 0;
+    // A block is { contour, emit(b, depth) → spot of its anchor person }; emit records spots and links.
+    let raw = [], links = [];
+    const spot = (id, b, depth) => {
+        const s = { id, b, depth };
+        raw.push(s);
+        return s;
+    };
+
+    /** A side-line person with partners beside them and all descendants below. */
+    function sideBlock(id, path) {
+        const sub = new Set(path).add(id);
+        const unions = unionsOf(id).map((f) => ({ f, partner: people[f.p1 === id ? f.p2 : f.p1] ? (f.p1 === id ? f.p2 : f.p1) : null }));
+        const partners = unions.filter((u) => u.partner && !sub.has(u.partner));
+        const kids = unions.flatMap((u) => byBirth(u.f.children.filter((c) => !sub.has(c))).map((c) => ({ f: u.f, b: sideBlock(c, sub) })));
+        const step = SPAN + GAP, centre = (partners.length * step) / 2;
+        const K = pack(kids.map((k) => k.b.contour), (d) => (d === 0 ? SIB : FAR));
+        const kidShift = centre - (kids.length ? (K.offsets[0] + K.offsets.at(-1)) / 2 : 0);
         return {
-            id,
-            kids: subs.map((s, i) => ({ node: s, dx: offsets[i] - mid })),
-            contour: [{ lo: -SPAN / 2, hi: SPAN / 2 }, ...contour.map((r) => ({ lo: r.lo - mid, hi: r.hi - mid }))],
+            contour: merge(new Map([[0, { lo: -SPAN / 2, hi: partners.length * step + SPAN / 2 }]]), shiftC(K.contour, kidShift, -1)),
+            emit(b, depth) {
+                const me = spot(id, b, depth);
+                const partnerSpots = new Map(partners.map((u, i) => [u.f.id, spot(u.partner, b + (i + 1) * step, depth)]));
+                const kidSpots = kids.map((k, i) => ({ f: k.f, s: k.b.emit(b + kidShift + K.offsets[i], depth - 1) }));
+                unions.forEach(({ f }) => {
+                    const children = kidSpots.filter((k) => k.f === f).map((k) => k.s);
+                    const parents = [me, partnerSpots.get(f.id)].filter(Boolean);
+                    if (children.length || parents.length > 1) links.push({ parents, children });
+                });
+                return me;
+            },
         };
     }
 
-    let spots = [], gw = 0, gh = 0;
-    function layout() {
-        const trees = roots.map((id) => build(id, new Set()));
-        const { offsets } = pack(trees.map((t) => t.contour), FAR * 2, FAR * 2);
-        const raw = [];
-        const place = (node, b, depth, child) => {
-            const spot = { id: node.id, b, depth, child };
-            raw.push(spot);
-            node.kids.forEach((k) => place(k.node, b + k.dx, depth + 1, spot));
+    /**
+     * A line person with their ancestors and, when their parents' family is open, their siblings.
+     * side: where the siblings go — outward ('left' for a father, 'right' for a mother) so cousins
+     * do not end up between a couple, or by birth order around the person ('both') for a root.
+     */
+    function lineBlock(id, path, side) {
+        const sub = new Set(path).add(id);
+        const fam = families[people[id].parent_family_id];
+        const parents = collapsed.has(id) ? [] : parentsOf(id).filter((p) => !sub.has(p)); // path guards bad data loops
+        const pbs = parents.map((p, i) => lineBlock(p, sub, parents.length === 2 ? (i ? 'right' : 'left') : side));
+        const sibs = parents.length && openFams.has(fam.id) ? byBirth(sideKids(fam).filter((c) => !sub.has(c))) : [];
+        const row = side === 'left' ? [...sibs, id] : side === 'right' ? [id, ...sibs] : byBirth([id, ...sibs]);
+        const rowBlocks = row.map((c) => (c === id ? { contour: cardContour(), self: true } : sideBlock(c, sub)));
+        const S = pack(rowBlocks.map((r) => r.contour), (d) => (d === 0 ? SIB : FAR));
+        const sx = S.offsets[row.indexOf(id)];
+
+        // order along the axis: father's block, the sibling row, mother's block
+        const gapAt = (d) => (d === 1 ? GAP : FAR);
+        const P = pbs.map((p) => shiftC(p.contour, 0, 1));
+        let mx = P[1] ? clearance(P[0], P[1], gapAt) : 0;
+        let dS = -sx, merged = shiftC(S.contour, dS);
+        if (P[0]) {
+            dS = Math.max(mx / 2 - sx, clearance(P[0], S.contour, gapAt)); // centred under the couple unless cousins are in the way
+            merged = merge(P[0], shiftC(S.contour, dS));
+            if (P[1]) {
+                mx = Math.max(mx, clearance(merged, P[1], gapAt));
+                merged = merge(merged, shiftC(P[1], mx));
+            }
+        }
+        const anchor = dS + sx;
+        return {
+            contour: shiftC(merged, -anchor),
+            emit(b, depth) {
+                const base = b - anchor;
+                const pSpots = pbs.map((p, i) => p.emit(base + (i ? mx : 0), depth + 1));
+                const rowSpots = rowBlocks.map((r, i) => (r.self ? spot(id, base + dS + S.offsets[i], depth) : r.emit(base + dS + S.offsets[i], depth)));
+                if (pSpots.length) links.push({ parents: pSpots, children: rowSpots, fam: fam.id });
+                return rowSpots[row.indexOf(id)];
+            },
         };
-        trees.forEach((t, i) => place(t, offsets[i], 0, null));
+    }
+
+    let spots = [], drawnLinks = [], gw = 0, gh = 0;
+    function layout() {
+        raw = [];
+        links = [];
+        const trees = roots.map((id) => lineBlock(id, new Set(), 'both'));
+        const { offsets } = pack(trees.map((t) => t.contour), () => FAR * 2);
+        trees.forEach((t, i) => t.emit(offsets[i], 0));
         const minB = Math.min(...raw.map((s) => s.b)) - SPAN / 2;
-        const maxDepth = Math.max(...raw.map((s) => s.depth));
+        const depths = raw.map((s) => s.depth), maxDepth = Math.max(...depths), minDepth = Math.min(...depths);
         raw.forEach((s) => {
-            s.x = vertical ? s.b - minB + M : s.depth * STEP + W / 2 + M;
+            s.x = vertical ? s.b - minB + M : (s.depth - minDepth) * STEP + W / 2 + M;
             s.y = vertical ? (maxDepth - s.depth) * STEP + H / 2 + M : s.b - minB + M;
         });
         spots = raw;
+        drawnLinks = links;
         gw = Math.max(...raw.map((s) => s.x)) + W / 2 + M;
         gh = Math.max(...raw.map((s) => s.y)) + H / 2 + M;
     }
 
-    /** Elbow connector: child → bar between the generations → each parent. */
-    function elbow(child, parents) {
-        const cls = `edge c${child.id} ${parents.map((p) => `p${p.id}`).join(' ')}`;
-        if (vertical) {
-            const from = child.y - H / 2, to = parents[0].y + H / 2, mid = (from + to) / 2;
-            const xs = [child.x, ...parents.map((p) => p.x)];
-            return `<path class="${cls}" d="M${child.x},${from}V${mid}M${Math.min(...xs)},${mid}H${Math.max(...xs)}${parents.map((p) => `M${p.x},${mid}V${to}`).join('')}"/>`;
+    /** Elbow connector: each parent → bar between the generations → each child; partners without children get a plain line. */
+    function elbow({ parents, children }) {
+        const cls = `edge ${children.map((c) => `c${c.id}`).join(' ')} ${parents.map((p) => `p${p.id}`).join(' ')}`;
+        if (!children.length) {
+            const [a, b] = parents;
+            return vertical
+                ? `<path class="${cls}" d="M${a.x + W / 2},${a.y}H${b.x - W / 2}"/>`
+                : `<path class="${cls}" d="M${a.x},${a.y + H / 2}V${b.y - H / 2}"/>`;
         }
-        const from = child.x + W / 2, to = parents[0].x - W / 2, mid = (from + to) / 2;
-        const ys = [child.y, ...parents.map((p) => p.y)];
-        return `<path class="${cls}" d="M${from},${child.y}H${mid}M${mid},${Math.min(...ys)}V${Math.max(...ys)}${parents.map((p) => `M${mid},${p.y}H${to}`).join('')}"/>`;
+        if (vertical) {
+            const from = parents[0].y + H / 2, to = children[0].y - H / 2, mid = (from + to) / 2;
+            const xs = [...parents, ...children].map((s) => s.x);
+            return `<path class="${cls}" d="${parents.map((p) => `M${p.x},${from}V${mid}`).join('')}M${Math.min(...xs)},${mid}H${Math.max(...xs)}${children.map((c) => `M${c.x},${mid}V${to}`).join('')}"/>`;
+        }
+        const from = parents[0].x - W / 2, to = children[0].x + W / 2, mid = (from + to) / 2;
+        const ys = [...parents, ...children].map((s) => s.y);
+        return `<path class="${cls}" d="${parents.map((p) => `M${p.x - W / 2},${p.y}H${mid}`).join('')}M${mid},${Math.min(...ys)}V${Math.max(...ys)}${children.map((c) => `M${mid},${c.y}H${to}`).join('')}"/>`;
     }
 
     function twig(s) {
-        if (!parentsOf(s.id).length) return '';
+        if (!line.has(s.id) || !parentsOf(s.id).length) return '';
         const shut = collapsed.has(s.id);
         const [x, y] = vertical ? [s.x, s.y - H / 2 - 14] : [s.x + W / 2 + 18, s.y]; // just outside the card, on the line to the parents
         const verb = shut ? 'aufklappen' : 'zuklappen';
         return `<button class="twig ${shut ? 'shut' : ''}" data-toggle="${s.id}" style="left:${x}px;top:${y}px"
             aria-label="Vorfahren ${verb}" title="Vorfahren ${verb}">${shut ? `+${ancestorsOf(s.id).size}` : '−'}</button>`;
+    }
+
+    /** Sits on the bar under a couple and shows or hides that family's side lines. */
+    function sibTwig({ parents, children, fam }) {
+        if (!fam || !sideFams.includes(fam)) return '';
+        const open = openFams.has(fam);
+        const n = sideKids(families[fam]).length;
+        const c = parents.reduce((sum, p) => sum + (vertical ? p.x : p.y), 0) / parents.length;
+        const between = ((vertical ? parents[0].y + H / 2 : parents[0].x - W / 2) + (vertical ? children[0].y - H / 2 : children[0].x + W / 2)) / 2;
+        const [x, y] = vertical ? [c, between] : [between, c];
+        const label = open ? 'Geschwister verbergen' : `${n} Geschwister zeigen`;
+        return `<button class="twig sib ${open ? '' : 'shut'}" data-fam="${fam}" style="left:${x}px;top:${y}px"
+            aria-label="${label}" title="${label}">${open ? '−' : `+${n}`}</button>`;
     }
 
     const el = document.createElement('div');
@@ -114,18 +223,17 @@ export function createOverview({ people, families, card, vertical = false }) {
     const world = el.querySelector('.world');
     const view = { x: 0, y: 0, k: 1 };
     let fitted = false, focus = null;
+    const allOpen = () => !collapsed.size && sideFams.every((f) => openFams.has(f));
 
     function draw() {
         layout();
-        const byChild = new Map();
-        spots.filter((s) => s.child).forEach((s) => byChild.set(s.child, [...(byChild.get(s.child) ?? []), s]));
-        const edges = [...byChild].map(([child, parents]) => elbow(child, parents)).join('');
+        const edges = drawnLinks.map(elbow).join('');
         const cards = spots.map((s) => card(people[s.id], 1)
             .replace('<button ', `<button style="left:${s.x - W / 2}px;top:${s.y - H / 2}px" `)).join('');
         world.style.width = `${gw}px`;
         world.style.height = `${gh}px`;
-        el.querySelector('.fold-all').textContent = collapsed.size ? 'Alle ausklappen' : 'Alle einklappen';
-        world.innerHTML = `<svg width="${gw}" height="${gh}" aria-hidden="true">${edges}</svg>${cards}${spots.map(twig).join('')}`;
+        el.querySelector('.fold-all').textContent = allOpen() ? 'Alle einklappen' : 'Alle ausklappen';
+        world.innerHTML = `<svg width="${gw}" height="${gh}" aria-hidden="true">${edges}</svg>${cards}${spots.map(twig).join('')}${drawnLinks.map(sibTwig).join('')}`;
         highlight();
     }
     function highlight() {
@@ -135,14 +243,40 @@ export function createOverview({ people, families, card, vertical = false }) {
     }
     const spotOf = (id) => spots.find((s) => s.id === id);
 
-    function toggle(id) {
-        const before = spotOf(id);
-        collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+    /** Changes the folding, redraws, and keeps the given person still on screen while the tree reflows. */
+    function refold(anchorId, change) {
+        const before = spotOf(anchorId);
+        change();
         draw();
-        const after = spotOf(id); // keep the clicked card still on screen while the tree reflows
-        view.x -= (after.x - before.x) * view.k;
-        view.y -= (after.y - before.y) * view.k;
+        const after = spotOf(anchorId);
+        if (before && after) {
+            view.x -= (after.x - before.x) * view.k;
+            view.y -= (after.y - before.y) * view.k;
+        }
         apply();
+    }
+    const flip = (set, v) => (set.has(v) ? set.delete(v) : set.add(v));
+
+    /** Opens whatever hides id: the side-line family it hangs off and the folded ancestors above that. Returns whether anything changed. */
+    function reveal(id) {
+        let cur = id, opened = false;
+        for (let i = 0; i < 100 && people[cur] && !line.has(cur); i++) {
+            const fam = families[people[cur].parent_family_id];
+            const lineKid = fam?.children.find((c) => line.has(c));
+            if (lineKid) {
+                opened = !openFams.has(fam.id) || collapsed.has(lineKid);
+                openFams.add(fam.id);
+                collapsed.delete(lineKid);
+                cur = lineKid;
+                break;
+            }
+            // climb via a parent that is itself on a side line, else via a partner (married in)
+            const next = fam && [fam.p1, fam.p2].find((p) => covered.has(p));
+            cur = next ?? unionsOf(cur).map((f) => (f.p1 === cur ? f.p2 : f.p1)).find((p) => covered.has(p) && p !== cur);
+        }
+        const hiding = [...collapsed].filter((a) => ancestorsOf(a).has(cur));
+        hiding.forEach((a) => collapsed.delete(a));
+        return opened || hiding.length > 0;
     }
 
     function apply(animate = false) {
@@ -166,7 +300,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     }
     function centerOn(id) {
         const s = spotOf(id);
-        if (!s) return; // e.g. a sibling, which is not on the canvas
+        if (!s) return; // someone not connected to any line
         view.k = Math.max(view.k, 0.7);
         view.x = el.clientWidth / 2 - s.x * view.k;
         view.y = el.clientHeight / 2 - s.y * view.k;
@@ -245,14 +379,24 @@ export function createOverview({ people, families, card, vertical = false }) {
         const t = e.target.closest('[data-toggle]');
         if (t) {
             e.stopPropagation();
-            toggle(Number(t.dataset.toggle));
+            const id = Number(t.dataset.toggle);
+            refold(id, () => flip(collapsed, id));
+            return;
+        }
+        const sib = e.target.closest('[data-fam]');
+        if (sib) {
+            e.stopPropagation();
+            const fam = Number(sib.dataset.fam);
+            refold(families[fam].children.find((c) => line.has(c)), () => flip(openFams, fam));
             return;
         }
         const z = e.target.closest('[data-zoom]')?.dataset.zoom;
         if (z === 'fold') {
-            const foldAll = !collapsed.size;
+            const foldAll = allOpen();
             collapsed.clear();
+            openFams.clear();
             if (foldAll) foldable.forEach((id) => collapsed.add(id));
+            else sideFams.forEach((f) => openFams.add(f));
             draw();
             fit();
         } else if (z === 'fit') fit();
@@ -265,12 +409,11 @@ export function createOverview({ people, families, card, vertical = false }) {
 
     return {
         el,
-        /** Called after el is in the DOM. Unfolds any branch that hides the focused person. */
+        /** Called after el is in the DOM. Unfolds whatever hides the focused person. */
         show(focusId, { center }) {
             focus = focusId;
-            const hiding = [...collapsed].filter((id) => ancestorsOf(id).has(focusId));
-            hiding.forEach((id) => collapsed.delete(id));
-            if (!spots.length || hiding.length) {
+            const changed = reveal(focusId);
+            if (!spots.length || changed) {
                 draw();
             } else {
                 world.querySelectorAll('.is-focus, .hot').forEach((n) => n.classList.remove('is-focus', 'hot'));
@@ -279,7 +422,7 @@ export function createOverview({ people, families, card, vertical = false }) {
             if (!fitted) {
                 fitted = true;
                 fit(false);
-            } else if (center || hiding.length) {
+            } else if (center || changed) {
                 centerOn(focusId);
             }
         },

@@ -27,7 +27,7 @@ Die Spalte „Beruf / Links“ wird unverändert in die Notizen übernommen. Lä
 ## Ansichten
 
 - **Ahnentafel**: 4 Generationen ab der gewählten Person.
-- **Gesamt**: alle Ahnenlinien als Stammbaum auf einer Leinwand; Eltern stehen als Paar beim Kind, jeder Ast lässt sich mit dem Knopf an der Karte zu- und aufklappen. Startet eingeklappt; „Alle ausklappen“/„Alle einklappen“ unten links. Ziehen = bewegen, Mausrad/Pinch = zoomen,
+- **Gesamt**: alle Ahnenlinien als Stammbaum auf einer Leinwand; Eltern stehen als Paar beim Kind, jeder Ast lässt sich mit dem runden Knopf an der Karte zu- und aufklappen. Der eckige Knopf unter einem Elternpaar zeigt die Geschwister samt Partnern und Nachkommen (Nebenlinien). Startet eingeklappt; „Alle ausklappen“/„Alle einklappen“ unten links. Ziehen = bewegen, Mausrad/Pinch = zoomen,
   Trackpad-Scrollen = bewegen. Weit herausgezoomt zeigt sie nur noch Nachnamen.
 - Beide Ansichten gibt es **horizontal** (Vorfahren rechts) und **vertikal** (Vorfahren oben); Umschalter ↔/↕ oben
   oder `o`. Die Wahl merkt sich der Browser.
@@ -38,3 +38,5 @@ Die Spalte „Beruf / Links“ wird unverändert in die Notizen übernommen. Lä
 `g` Ansicht wechseln · `o` drehen (vertikal: `↑` Vater, `↓` Kind) · in „Gesamt“: `0` alles zeigen, `+`/`-` zoomen
 
 Die Datenbank (`database/database.sqlite`) enthält Daten lebender Personen und ist bewusst nicht im Git.
+
+Bekannte Lücken und offene Punkte stehen in [TODO.md](TODO.md).
