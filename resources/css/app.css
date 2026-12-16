@@ -253,7 +253,13 @@ body:not(:has(.chart.is-overview)) .only-overview { display: none; }
 .overview.dragging .card { pointer-events: none; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .world svg { position: absolute; inset: 0; overflow: visible; }
-.world .card, .world .card.is-focus { position: absolute; width: 200px; height: 62px; padding: .5rem .8rem; justify-content: center; }
+.world .card, .world .card.is-focus { position: absolute; width: 200px; height: 74px; padding: .5rem .8rem; justify-content: center; overflow: hidden; }
+/* fixed-size canvas cards: every line stays on one line and ends in … instead of spilling out */
+.world .card .given, .world .card .sur { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.world .card .given { padding-right: .8rem; }
+.world .card .meta { flex-wrap: nowrap; max-width: 100%; white-space: nowrap; }
+.world .card .meta > span:not(.place) { flex-shrink: 0; }
+.world .card .place { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .world .card.is-focus .sur { font-size: 1.05rem; }
 .edge { fill: none; stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: 1.5; stroke-linecap: square; }
 .edge.hot { stroke: var(--accent); stroke-width: 2.25; }

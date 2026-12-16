@@ -1,4 +1,4 @@
-const W = 200, H = 62, M = 80;
+const W = 200, H = 74, M = 80; // keep in sync with .world .card in app.css
 const MIN_K = 0.08, MAX_K = 2.5;
 
 /**
