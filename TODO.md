@@ -32,7 +32,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 - Scans (`[[…jpg]]`) werden nicht hochgeladen, nur ihre Namen stehen in der Beschreibung der Quelle; eine Quelle hat
   zudem nur eine Datei (Heiratseinträge haben oft zwei Seiten).
 - Der Beleg-Status der Eltern-Beziehung („(✓ Belegt)“ hinter den Eltern) wird angezeigt, aber nicht gespeichert.
-- Kinder aus `**Kinder:**` werden nicht verknüpft; das passiert beim Import des Kindes über dessen Eltern.
+- Kinder aus `**Kinder:**` werden nur verknüpft, wenn sie schon in der Datenbank sind und noch keine Eltern haben; bei
+  mehreren Ehen muss der andere Elternteil von Hand gewählt werden (die Notiz sagt nicht, welches Kind aus welcher).
 - Personen werden nur über den genauen Namen gefunden (Klüppel ≠ Klaeppel); Varianten aus Datenpunkten zählen nicht.
 
 ## Daten

@@ -32,6 +32,7 @@ class ObsidianPersonImportTest extends TestCase
     **Kurz:** Klempner in Musterstadt.  
     **Eltern:** [[Peter Beispiel (um 1812)]] (✓ Belegt) ⚭ [[Vera Muster (um 1822)]] (~ Indiz)  
     **Partner:** [[Gerda Probe (1863)]]  
+    **Kinder:** [[Klara Beispiel (1885)]], [[Otto Beispiel (1887)]]  
 
     ## Datenpunkte
 
@@ -67,6 +68,7 @@ class ObsidianPersonImportTest extends TestCase
         $this->assertSame(['Franz Beispiel (1858)', 'Franz Beispiel', 16], [$note['title'], $note['name'], $note['kekule']]);
         $this->assertSame([['link' => 'Peter Beispiel (um 1812)', 'status' => 'proven'], ['link' => 'Vera Muster (um 1822)', 'status' => 'hint']], $note['parents']);
         $this->assertSame(['Gerda Probe (1863)'], $note['partners']);
+        $this->assertSame(['Klara Beispiel (1885)', 'Otto Beispiel (1887)'], $note['children']);
         $this->assertSame(['Sterbedatum suchen'], $note['open']);
 
         [$surname, $variant, $birth, $baptism, $mention] = $note['facts'];
@@ -90,20 +92,63 @@ class ObsidianPersonImportTest extends TestCase
         $this->actingAs(User::factory()->create());
         $wife = Person::create();
         $wife->addFacts([['type' => 'given_name', 'value' => 'Gerda'], ['type' => 'surname', 'value' => 'Probe']]);
+        $klara = Person::create();
+        $klara->addFacts([['type' => 'given_name', 'value' => 'Klara'], ['type' => 'surname', 'value' => 'Beispiel'], ['type' => 'birth', 'date' => '03.02.1885']]);
 
         $undoRepeaterFake = Repeater::fake();
         $page = Livewire::test(ImportObsidianPerson::class)
             ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE)])
-            ->assertFormSet(['person_id' => 'new', 'sex' => 'm', 'families.0.partner_id' => $wife->id]);
-        $this->assertSame(0, Person::where('id', '!=', $wife->id)->count(), 'reading the note saves nothing');
+            ->assertFormSet([
+                'person_id' => 'new', 'sex' => 'm', 'families.0.partner_id' => $wife->id,
+                // the only partner is the other parent; Otto is not in the database yet
+                'children.0.child_id' => $klara->id, 'children.0.partner_id' => $wife->id, 'children.0.import' => true,
+                'children.1.child_id' => null, 'children.1.import' => false,
+            ]);
+        $this->assertSame(2, Person::count(), 'reading the note saves nothing');
 
         $page->call('import')->assertHasNoFormErrors()->assertRedirect();
         $undoRepeaterFake();
 
-        $franz = Person::where('surname', 'Beispiel')->sole();
+        $franz = Person::where('surname', 'Beispiel')->whereKeyNot($klara->id)->sole();
         $this->assertSame(['m', '19.11.1858'], [$franz->sex, $franz->birth_date]);
         $this->assertSame(4, $franz->facts()->count(), 'the unticked mention is left out');
         $this->assertSame('15.05.1884', Family::where('partner2_id', $wife->id)->sole()->marriage_date);
+        $this->assertSame([$franz->id, $wife->id], [$klara->fresh()->parentFamily->partner1_id, $klara->fresh()->parentFamily->partner2_id]);
+    }
+
+    public function test_with_two_partners_no_child_is_linked_until_the_other_parent_is_chosen(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $klara = Person::create();
+        $klara->addFacts([['type' => 'given_name', 'value' => 'Klara'], ['type' => 'surname', 'value' => 'Beispiel']]);
+        $note = str_replace('**Partner:** [[Gerda Probe (1863)]]', '**Partner:** [[Gerda Probe (1863)]], [[Hilde Zweit (1870)]]', self::NOTE);
+
+        $undoRepeaterFake = Repeater::fake();
+        Livewire::test(ImportObsidianPerson::class)
+            ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', $note)])
+            ->assertFormSet(['children.0.child_id' => $klara->id, 'children.0.partner_id' => null, 'children.0.import' => false]);
+        $undoRepeaterFake();
+    }
+
+    public function test_children_are_linked_to_the_family_with_the_chosen_partner_unless_they_have_parents(): void
+    {
+        $franz = Person::create(['sex' => 'm']);
+        $wife = Person::create(['sex' => 'f']);
+        $orphan = Person::create();
+        $elsewhere = Family::create(['partner1_id' => Person::create()->id]);
+        $known = Person::create(['parent_family_id' => $elsewhere->id]);
+
+        (new ObsidianPersonImporter)->apply(['facts' => [], 'families' => []], [
+            'person_id' => $franz->id,
+            'children' => [
+                ['import' => true, 'child_id' => $orphan->id, 'partner_id' => $wife->id],
+                ['import' => true, 'child_id' => $known->id, 'partner_id' => $wife->id],
+            ],
+        ]);
+
+        $family = $orphan->fresh()->parentFamily;
+        $this->assertSame([$franz->id, $wife->id], [$family->partner1_id, $family->partner2_id]);
+        $this->assertSame($elsewhere->id, $known->fresh()->parent_family_id, 'a child with parents keeps them');
     }
 
     public function test_ticked_data_points_are_imported_with_shared_sources_and_family_links(): void
@@ -178,5 +223,19 @@ class ObsidianPersonImportTest extends TestCase
 
         $this->assertSame($family->id, $child->fresh()->parent_family_id);
         $this->assertSame(1, Family::count());
+    }
+
+    public function test_a_namesake_from_another_year_is_suggested_but_not_ticked(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $aunt = Person::create();
+        $aunt->addFacts([['type' => 'given_name', 'value' => 'Klara'], ['type' => 'surname', 'value' => 'Beispiel'], ['type' => 'birth', 'date' => '1850']]);
+        Person::create()->addFacts([['type' => 'given_name', 'value' => 'Gerda'], ['type' => 'surname', 'value' => 'Probe']]);
+
+        $undoRepeaterFake = Repeater::fake();
+        Livewire::test(ImportObsidianPerson::class)
+            ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE)])
+            ->assertFormSet(['children.0.child_id' => $aunt->id, 'children.0.import' => false]);
+        $undoRepeaterFake();
     }
 }

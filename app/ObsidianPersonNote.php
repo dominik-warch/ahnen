@@ -10,6 +10,7 @@ namespace App;
  *     **Kurz:** …
  *     **Eltern:** [[Vater (1812)]] (✓ Belegt) ⚭ [[Mutter (1822)]] (~ Indiz)
  *     **Partner:** [[Partnerin (1863)]]
+ *     **Kinder:** [[Kind (1885)]], [[Kind (1887)]]           (all marriages in one line)
  *     ## Datenpunkte
  *     - [x] **Art** · Wert · Datum · Ort · ✓ Belegt          (empty fields are left out)
  *         - Quelle: Archiv › Register › Nr. 496 · [Link](https://…) · [[scan.jpg]]
@@ -29,14 +30,14 @@ final class ObsidianPersonNote
     /**
      * @return array{
      *     title: ?string, name: ?string, kekule: ?int, short: ?string, open: list<string>,
-     *     parents: list<array{link: string, status: ?string}>, partners: list<string>,
+     *     parents: list<array{link: string, status: ?string}>, partners: list<string>, children: list<string>,
      *     facts: list<array<string, mixed>>, families: list<array{partner: ?string, facts: list<array<string, mixed>>}>
      * }
      */
     public static function parse(string $markdown): array
     {
         $note = ['title' => null, 'name' => null, 'kekule' => null, 'short' => null, 'open' => [],
-            'parents' => [], 'partners' => [], 'facts' => [], 'families' => []];
+            'parents' => [], 'partners' => [], 'children' => [], 'facts' => [], 'families' => []];
         $section = 'header';
         $pending = null; // the data point that following "Quelle:" / "Anmerkung:" lines belong to
         $flush = function () use (&$pending, &$note, &$section): void {
@@ -72,6 +73,7 @@ final class ObsidianPersonNote
                     'Kurz' => $note['short'] = trim($m[2]) ?: null,
                     'Eltern' => $note['parents'] = self::links($m[2]),
                     'Partner' => $note['partners'] = array_column(self::links($m[2]), 'link'),
+                    'Kinder' => $note['children'] = array_column(self::links($m[2]), 'link'),
                     default => null,
                 };
             } elseif (in_array($section, ['facts', 'family'], true) && preg_match('/^- \[([ xX])\] \*\*([^*]+)\*\*(?: · (.*))?$/u', $text, $m)) {

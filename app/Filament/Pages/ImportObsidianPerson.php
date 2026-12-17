@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\FactStatus;
 use App\FactType;
 use App\Filament\Resources\People\PersonResource;
+use App\Models\Person;
 use App\ObsidianPersonImporter;
 use App\ObsidianPersonNote;
 use BackedEnum;
@@ -32,8 +33,8 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 /**
  * Imports one person note from the Obsidian vault. Nothing is saved until "Übernehmen": the note is read
- * into a form where every data point can be ticked, corrected or left out, and the person, parents and
- * partner families are matched (or created) by choice.
+ * into a form where every data point can be ticked, corrected or left out, and the person, parents,
+ * children and partner families are matched (or created) by choice.
  */
 class ImportObsidianPerson extends Page
 {
@@ -107,6 +108,24 @@ class ImportObsidianPerson extends Page
                             Select::make('partner_id')->label('Partner/in in der Datenbank')->options($people)->searchable()
                                 ->helperText('Leer lassen für „unbekannt“. Die Familie wird gefunden oder angelegt.'),
                             $this->factRows('facts', forFamily: true),
+                        ]),
+                ]),
+
+            Section::make('Kinder')->visible(fn (): bool => filled($this->note['children'] ?? []))
+                ->description('Angehakte Kinder werden an die Familie mit dem gewählten anderen Elternteil gehängt. Bei mehreren Ehen sagt die Notiz nicht, welches Kind aus welcher; Kinder, die schon Eltern haben, bleiben, wie sie sind.')
+                ->schema([
+                    Repeater::make('children')->hiddenLabel()->addable(false)->deletable(false)->reorderable(false)->compact()
+                        ->table([
+                            TableColumn::make('✓')->width('3rem'),
+                            TableColumn::make('Laut Notiz'),
+                            TableColumn::make('Person in der Datenbank'),
+                            TableColumn::make('Anderer Elternteil'),
+                        ])
+                        ->schema([
+                            Checkbox::make('import')->hiddenLabel(),
+                            TextInput::make('child_name')->hiddenLabel()->readOnly()->dehydrated(false),
+                            Select::make('child_id')->hiddenLabel()->options($people)->searchable(),
+                            Select::make('partner_id')->hiddenLabel()->options($people)->searchable()->placeholder('unbekannt'),
                         ]),
                 ]),
 
@@ -201,6 +220,9 @@ class ImportObsidianPerson extends Page
         ], $facts);
         [$father, $mother] = array_pad(array_map(fn (array $p): ?int => ObsidianPersonImporter::suggestPersonId($p['link']), $this->note['parents']), 2, null);
         $kekule = $this->note['kekule'];
+        // the other parent is only clear with a single partner; one the database lacks would give a half family
+        $partners = $this->note['partners'];
+        $otherParent = count($partners) === 1 ? ObsidianPersonImporter::suggestPersonId($partners[0]) : null;
 
         $this->form->fill([
             'person_id' => ObsidianPersonImporter::suggestPersonId($this->note['title']) ?? 'new',
@@ -216,6 +238,19 @@ class ImportObsidianPerson extends Page
                 'partner_id' => ObsidianPersonImporter::suggestPersonId($family['partner']),
                 'facts' => $rows($family['facts']),
             ], $this->note['families']),
+            'children' => array_map(function (string $link) use ($partners, $otherParent): array {
+                $child = Person::find(ObsidianPersonImporter::suggestPersonId($link));
+                // names repeat across generations: only tick when the year in the link fits the one found
+                $fits = $child && (! preg_match('/\d{4}/', (string) ObsidianPersonNote::linkName($link)['hint'], $year)
+                    || str_contains("{$child->birth_date} {$child->death_date}", $year[0]));
+
+                return [
+                    'import' => $fits && ! $child->parent_family_id && ($partners === [] || $otherParent),
+                    'child_name' => $link,
+                    'child_id' => $child?->id,
+                    'partner_id' => $otherParent,
+                ];
+            }, $this->note['children']),
             'append_notes' => true,
             'notes_text' => trim(implode("\n\n", array_filter([
                 filled($this->note['short']) ? "**Kurz:** {$this->note['short']}" : null,

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Takes over the data points of one parsed Obsidian person note (ObsidianPersonNote) that the user
- * ticked: matches or creates the person, links parents and partner families, and reuses or creates
+ * ticked: matches or creates the person, links parents, children and partner families, and reuses or creates
  * each source along its path (Archiv › Register › Eintrag), matched by title below the same parent.
  */
 class ObsidianPersonImporter
@@ -52,7 +52,8 @@ class ObsidianPersonImporter
     /**
      * @param  array<string, mixed>  $note  parsed note (ObsidianPersonNote::parse)
      * @param  array<string, mixed>  $choices  form state: person_id ('new' or id), sex, father_id, mother_id, set_parents,
-     *                                         replace_unsourced, facts[], families[{partner_id, facts[]}], append_notes, notes_text;
+     *                                         replace_unsourced, facts[], families[{partner_id, facts[]}],
+     *                                         children[{import, child_id, partner_id}], append_notes, notes_text;
      *                                         each fact row: import, type, value, date, place, status, note — rows are in
      *                                         the note's order (the form can't add, drop or reorder them)
      */
@@ -79,6 +80,16 @@ class ObsidianPersonImporter
                 }
                 $family = $this->family($person->id, $familyChoice['partner_id'] ?: null);
                 $this->addFacts($family, $note['families'][$i]['facts'], $rows, (bool) ($choices['replace_unsourced'] ?? false));
+            }
+
+            foreach ($choices['children'] ?? [] as $row) {
+                $child = ! empty($row['import']) && ! empty($row['child_id']) ? Person::find($row['child_id']) : null;
+                // only children without parents: an existing link came from the child's own note and names both parents
+                if ($child && ! $child->parent_family_id && ! $child->is($person)) {
+                    $partner = $row['partner_id'] ?: null;
+                    $family = $person->sex === 'f' ? $this->family($partner, $person->id) : $this->family($person->id, $partner);
+                    $child->update(['parent_family_id' => $family->id]);
+                }
             }
 
             if (! empty($choices['append_notes']) && filled($choices['notes_text'] ?? null)) {
