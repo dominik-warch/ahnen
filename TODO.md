@@ -20,7 +20,6 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 ## Datenpunkte & Quellen
 
-- Die Liste der Personen zeigt den Beleg-Status nicht.
 - Datenpunkte werden nur in der Verwaltung bearbeitet, nicht im Panel des Stammbaums.
 - Orte sind Freitext, keine eigenen Einträge: „wer wohnte wann unter derselben Adresse“ geht noch nicht.
 - Adressbücher werden Eintrag für Eintrag erfasst; eine Schnellerfassung (ein Jahrgang, mehrere Personen) fehlt.

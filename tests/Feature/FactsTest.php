@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\FactStatus;
 use App\FactType;
 use App\Filament\Resources\People\Pages\CreatePerson;
+use App\Filament\Resources\People\Pages\ListPeople;
 use App\Filament\Resources\Sources\Pages\EditSource;
 use App\Filament\Resources\Sources\RelationManagers\FactsRelationManager;
 use App\Models\Fact;
@@ -163,5 +164,24 @@ class FactsTest extends TestCase
         $this->assertSame([$marriage->id], $search('Klein 1912'), 'a family is found by a partner\'s name');
         $this->assertContains($arturBirth->id, $search('artur'), 'given names, any case');
         $this->assertContains($arturBirth->id, $search('Viska 1888'), 'a spelling variant of the name');
+    }
+
+    public function test_the_people_list_shows_how_well_birth_death_and_occupation_are_backed(): void
+    {
+        $person = Person::create();
+        $person->facts()->create(['type' => FactType::Birth, 'date' => '1888', 'status' => FactStatus::Proven]);
+        $person->facts()->create(['type' => FactType::Death, 'date' => 'um 1950', 'status' => FactStatus::Hint]);
+
+        $this->actingAs(User::factory()->create());
+        $table = Livewire::test(ListPeople::class)->assertCanSeeTableRecords([$person])->instance()->getTable();
+        $status = function (string $name) use ($table, $person): array {
+            $column = $table->getColumn($name)->record($person->fresh());
+
+            return [$column->getIcon($column->getState()), $column->getTooltip()];
+        };
+
+        $this->assertSame([FactStatus::Proven->getIcon(), 'Belegt'], $status('birth_date'));
+        $this->assertSame([FactStatus::Hint->getIcon(), 'Indiz'], $status('death_date'));
+        $this->assertSame([null, null], $status('occupation'), 'no data point, no status');
     }
 }
