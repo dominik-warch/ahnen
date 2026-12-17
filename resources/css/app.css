@@ -319,3 +319,4 @@ body:not(:has(.chart.is-overview)) .only-overview { display: none; }
 }
 .zoom-ctl button { min-width: 2rem; height: 2rem; padding: 0 .55rem; border-radius: .4rem; font-size: .9rem; cursor: pointer; }
 .zoom-ctl button:hover { background: var(--accent-soft); }
+@media (hover: none) { .zoom-ctl .wheel-mode { display: none; } } /* touch only: no wheel to set */

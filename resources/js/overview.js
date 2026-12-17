@@ -280,8 +280,16 @@ export function createOverview({ people, families, card, vertical = false }) {
             <button data-zoom="out" aria-label="Herauszoomen">−</button>
             <button data-zoom="fit">Alles</button>
             <button data-zoom="fold" class="fold-all"></button>
+            <button data-zoom="wheel" class="wheel-mode" title="Was das Mausrad tut. Strg + Rad und zwei Finger zoomen immer."></button>
         </div>`;
     const world = el.querySelector('.world');
+
+    // the wheel: guessed per event (auto), or always zoom / always pan when the guess misreads this mouse or trackpad
+    const WHEEL = { auto: 'Rad: auto', zoom: 'Rad: Zoom', pan: 'Rad: Schieben' };
+    let wheelMode = (() => { try { return localStorage.getItem('ahnen.wheel'); } catch { return null; } })();
+    if (!WHEEL[wheelMode]) wheelMode = 'auto';
+    const showWheelMode = () => { el.querySelector('.wheel-mode').textContent = WHEEL[wheelMode]; };
+    showWheelMode();
     const view = { x: 0, y: 0, k: 1 };
     let fitted = false, focus = null;
     const allOpen = () => !collapsed.size && sideFams.every((f) => openFams.has(f));
@@ -406,13 +414,14 @@ export function createOverview({ people, families, card, vertical = false }) {
     el.addEventListener('wheel', (e) => {
         e.preventDefault();
         const r = el.getBoundingClientRect();
-        // shortcut: integer deltaY without deltaX ≈ mouse wheel; misreads some trackpads, add a setting if that bothers
+        // integer deltaY without deltaX ≈ mouse wheel; some trackpads look the same, hence the switch
         const isMouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 40);
-        if (e.ctrlKey || isMouseWheel) {
-            zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+        const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1; // Firefox may count lines or pages
+        if (e.ctrlKey || (wheelMode === 'auto' ? isMouseWheel : wheelMode === 'zoom')) {
+            zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * px * (e.ctrlKey ? 0.01 : 0.0015)));
         } else {
-            view.x -= e.deltaX;
-            view.y -= e.deltaY;
+            view.x -= e.deltaX * px;
+            view.y -= e.deltaY * px;
             apply();
         }
     }, { passive: false });
@@ -496,6 +505,11 @@ export function createOverview({ people, families, card, vertical = false }) {
             else sideFams.forEach((f) => openFams.add(f));
             draw();
             fit();
+        } else if (z === 'wheel') {
+            const modes = Object.keys(WHEEL);
+            wheelMode = modes[(modes.indexOf(wheelMode) + 1) % modes.length];
+            try { localStorage.setItem('ahnen.wheel', wheelMode); } catch { /* private window: just not remembered */ }
+            showWheelMode();
         } else if (z === 'fit') fit();
         else if (z) zoomBy(z === 'in' ? 1.4 : 1 / 1.4);
     }, true);

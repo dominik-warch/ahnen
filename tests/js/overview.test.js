@@ -2,13 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOverview } from '../../resources/js/overview.js';
 
-// Just enough DOM for createOverview: every element keeps its style and innerHTML, one stand-in child per selector.
+// Just enough DOM for createOverview: every element keeps its style, innerHTML and listeners, one stand-in child per selector.
 const element = () => {
-    const children = {};
+    const children = {}, listeners = {};
     return {
-        style: {}, innerHTML: '', textContent: '', clientWidth: 800, clientHeight: 600,
+        style: {}, innerHTML: '', textContent: '', clientWidth: 800, clientHeight: 600, listeners,
         classList: { add() {}, remove() {}, toggle() {} },
-        querySelector: (sel) => (children[sel] ??= element()), querySelectorAll: () => [], addEventListener() {},
+        querySelector: (sel) => (children[sel] ??= element()), querySelectorAll: () => [],
+        addEventListener: (type, fn) => { listeners[type] = fn; },
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
     };
 };
 globalThis.document = { createElement: element };
@@ -115,4 +117,51 @@ test('the fold state survives a rebuild (reload, or turning the tree with o)', (
     const again = overview(family(), { keepStorage: true });
     again.ov.show(1, { center: false }); // Kind is always on screen: show() itself unfolds nothing
     assert.deepEqual(again.drawn(), unfolded);
+});
+
+test('the wheel zooms or pans as chosen; the choice is kept', () => {
+    const { ov, world } = overview();
+    ov.show(1, { center: false });
+    const scale = () => world.style.transform.match(/scale\(([\d.]+)\)/)[1];
+    const wheel = (deltaX, deltaY) => ov.el.listeners.wheel({ deltaMode: 0, deltaX, deltaY, ctrlKey: false, clientX: 400, clientY: 300, preventDefault() {} });
+    const choose = () => ov.el.listeners.click({ target: { closest: (sel) => (sel === '[data-zoom]' ? { dataset: { zoom: 'wheel' } } : null) } });
+    const label = () => ov.el.querySelector('.wheel-mode').textContent;
+
+    let before = scale();
+    wheel(0, 100); // looks like a mouse wheel
+    assert.notEqual(scale(), before, 'auto: a mouse wheel zooms');
+    assert.equal(label(), 'Rad: auto');
+
+    choose();
+    assert.equal(label(), 'Rad: Zoom');
+    before = scale();
+    wheel(3, 12.5); // looks like a trackpad
+    assert.notEqual(scale(), before, 'zoom: even a trackpad zooms');
+
+    choose();
+    assert.equal(label(), 'Rad: Schieben');
+    before = scale();
+    wheel(0, 100);
+    assert.equal(scale(), before, 'pan: even a mouse wheel pans');
+
+    const again = overview(family(), { keepStorage: true });
+    assert.equal(again.ov.el.querySelector('.wheel-mode').textContent, 'Rad: Schieben');
+});
+
+test('a wheel that counts in lines (Firefox) moves as far as one that counts in pixels', () => {
+    const lines = (o) => o.ov.el.listeners.wheel({ deltaMode: 1, deltaX: 0, deltaY: 3, ctrlKey: false, clientX: 0, clientY: 0, preventDefault() {} });
+    const view = (o) => o.world.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/).slice(1).map(Number);
+
+    const zooming = overview(); // auto: line mode counts as a mouse wheel
+    zooming.ov.show(1, { center: false });
+    const k = view(zooming)[2];
+    lines(zooming);
+    assert.ok(Math.abs(view(zooming)[2] / k - Math.exp(-48 * 0.0015)) < 1e-9, 'three lines zoom like 48 px');
+
+    localStorage.setItem('ahnen.wheel', 'pan');
+    const panning = overview(family(), { keepStorage: true });
+    panning.ov.show(1, { center: false });
+    const y = view(panning)[1];
+    lines(panning);
+    assert.equal(y - view(panning)[1], 48, 'three lines pan 48 px');
 });
