@@ -12,6 +12,12 @@ const element = () => {
     };
 };
 globalThis.document = { createElement: element };
+// a fresh browser storage per test unless a test keeps it on purpose (defineProperty: newer Node has a built-in getter)
+const store = new Map();
+Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
+});
 
 /**
  * Kind (root) and Schwester from Vater + Mutter; Vater also has Halb1 with Zweitfrau, whose parents are known.
@@ -37,7 +43,8 @@ function build(rows, fams) {
     return { people, families };
 }
 
-function overview({ people, families } = family()) {
+function overview({ people, families } = family(), { keepStorage = false } = {}) {
+    if (!keepStorage) store.clear();
     const ov = createOverview({ people, families, card: (p) => `<button class="card" data-id="${p.id}"></button>` });
     const world = ov.el.querySelector('.world');
     const drawn = () => [...world.innerHTML.matchAll(/data-id="(\d+)"/g)].map((m) => people[m[1]].given_name).sort();
@@ -99,4 +106,13 @@ test('the siblings of a collapsed couple\'s children are drawn once, with one to
     ov.show(13, { center: false });
     assert.deepEqual(drawn().filter((n) => ['A', 'C'].includes(n)), ['A', 'A', 'C']);
     assert.equal(world.innerHTML.match(/data-fam="4"/g)?.length, 1);
+});
+
+test('the fold state survives a rebuild (reload, or turning the tree with o)', () => {
+    const first = overview();
+    first.ov.show(19, { center: false });
+    const unfolded = first.drawn();
+    const again = overview(family(), { keepStorage: true });
+    again.ov.show(1, { center: false }); // Kind is always on screen: show() itself unfolds nothing
+    assert.deepEqual(again.drawn(), unfolded);
 });

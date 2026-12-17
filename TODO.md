@@ -10,7 +10,6 @@ Bekannte Lücken, bewusst noch nicht gebaut.
   Nebenlinien doppelt vorkommt (z. B. Cousin-Ehe zweier Nebenlinien), wird aber weiter zweimal voll gezeichnet.
 - **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. ein kinderloses Geschwister eines eingeheirateten
   Partners), wird als eigener Baum neben die anderen gestellt.
-- **Klappzustand** wird nicht gespeichert; nach Neuladen oder Drehen (`o`) ist wieder alles eingeklappt.
 - **Klappen ist nicht animiert**, die Karten springen an ihre neue Stelle.
 - **Mausrad vs. Trackpad** wird heuristisch erkannt und kann bei manchen Trackpads danebenliegen.
   Abhilfe wäre ein Schalter.

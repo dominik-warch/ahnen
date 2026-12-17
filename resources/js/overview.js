@@ -58,8 +58,12 @@ export function createOverview({ people, families, card, vertical = false }) {
     const foldable = Object.keys(people).map(Number).filter((id) => parentsOf(id).length); // line people and in-laws
     const sideFams = famList.filter((f) => f.children.some((c) => line.has(c)) && sibCount(f)).map((f) => f.id);
 
-    const collapsed = new Set(foldable); // start folded, the focused person's line gets unfolded in show()
-    const openFams = new Set();
+    // folding is kept per browser; everyone not stored as unfolded starts folded, show() opens the focused person's line
+    const FOLD_KEY = 'ahnen.fold';
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY)) ?? {}; } catch { return {}; } })();
+    const unfolded = new Set(saved.unfolded ?? []);
+    const collapsed = new Set(foldable.filter((id) => !unfolded.has(id)));
+    const openFams = new Set((saved.fams ?? []).filter((f) => families[f]));
 
     // ---------- contours: Map(generation → {lo, hi}) along the sibling axis ----------
     const shiftC = (c, dx, dd = 0) => new Map([...c].map(([d, r]) => [d + dd, { lo: r.lo + dx, hi: r.hi + dx }]));
@@ -280,6 +284,9 @@ export function createOverview({ people, families, card, vertical = false }) {
     const allOpen = () => !collapsed.size && sideFams.every((f) => openFams.has(f));
 
     function draw() {
+        try {
+            localStorage.setItem(FOLD_KEY, JSON.stringify({ unfolded: foldable.filter((id) => !collapsed.has(id)), fams: [...openFams] }));
+        } catch { /* private window: just not remembered */ }
         layout();
         const edges = drawnLinks.map(elbow).join('');
         const cards = spots.map((s) => card(people[s.id], 1)
