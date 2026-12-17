@@ -27,7 +27,8 @@ export function createOverview({ people, families, card, vertical = false }) {
         parentsOf(id).filter((p) => !seen.has(p)).forEach((p) => ancestorsOf(p, seen.add(p)));
         return seen;
     };
-    const birth = (id) => Number(people[id].birth_date?.match(/\b(1\d{3}|20\d{2})\b/)?.[1] ?? Infinity);
+    const year = (date) => Number(date?.match(/\b(1\d{3}|20\d{2})\b/)?.[1] ?? NaN);
+    const birth = (id) => year(people[id].birth_date) || Infinity;
     const byBirth = (ids) => [...ids].sort((a, b) => birth(a) - birth(b));
 
     // ---------- who forms the spine ----------
@@ -50,6 +51,31 @@ export function createOverview({ people, families, card, vertical = false }) {
         spine.forEach((id) => line.add(id));
         spine.forEach((id) => { covered.add(id); cover(id); });
     });
+
+    // ---------- a separate tree stands in the generation of its era, not in the first tree's bottom row ----------
+    const yearOf = (id) => year(people[id].birth_date) || year(people[id].death_date) - 30; // shortcut: only a death year is a guess ± a generation
+    const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+    /** Generation of each ancestor above root (root: 0). */
+    const generations = (root) => {
+        const gen = new Map([[root, 0]]);
+        for (const [id, n] of gen) parentsOf(id).forEach((p) => gen.has(p) || gen.set(p, n + 1));
+        return gen;
+    };
+    const eraYears = new Map(); // generation of the first tree → its line's years there
+    (roots.length ? generations(roots[0]) : new Map()).forEach((g, id) => {
+        if (Number.isFinite(yearOf(id))) eraYears.set(g, [...(eraYears.get(g) ?? []), yearOf(id)]);
+    });
+    const eras = [...eraYears].map(([g, ys]) => [g, median(ys)]);
+    /** The first tree's generation for a year: the one born closest to it, 30 years a generation beyond its ends. */
+    const genOfYear = (y) => {
+        const [g, near] = eras.reduce((a, b) => (Math.abs(b[1] - y) < Math.abs(a[1] - y) ? b : a));
+        return g + Math.round((near - y) / 30);
+    };
+    const lifts = roots.map((r, i) => {
+        const guesses = i && eras.length ? [...generations(r)].filter(([id]) => Number.isFinite(yearOf(id))).map(([id, h]) => genOfYear(yearOf(id)) - h) : [];
+        return guesses.length ? median(guesses) : 0; // no year anywhere: stays in the bottom row
+    });
+
     const sideKids = (f) => f.children.filter((c) => !line.has(c));
     /** A line person's other families with children: the half-siblings of their line child (from family fam). */
     const halfFamsOf = (id, fam) => unionsOf(id).filter((f) => f !== fam && f.children.length && !f.children.some((c) => line.has(c)));
@@ -214,8 +240,14 @@ export function createOverview({ people, families, card, vertical = false }) {
         placed = new Set();
         links = [];
         const trees = roots.map((id) => lineBlock(id, new Set(), 'both'));
-        const { offsets } = pack(trees.map((t) => t.contour), () => FAR * 2);
-        trees.forEach((t, i) => t.emit(offsets[i], 0));
+        // each tree right of everything before it: lifted to another generation, none may float in another's column
+        let edge = -Infinity;
+        trees.forEach((t, i) => {
+            const rows = [...t.contour.values()];
+            const b = i ? edge + FAR * 2 - Math.min(...rows.map((r) => r.lo)) : 0;
+            edge = Math.max(edge, b + Math.max(...rows.map((r) => r.hi)));
+            t.emit(b, lifts[i]);
+        });
         const minB = Math.min(...raw.map((s) => s.b)) - SPAN / 2;
         const depths = raw.map((s) => s.depth), maxDepth = Math.max(...depths), minDepth = Math.min(...depths);
         const seen = new Map(); // key: the n-th card of a person, so a card can be followed from one layout to the next

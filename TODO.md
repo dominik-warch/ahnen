@@ -9,7 +9,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 - **Ahnenschwund in Nebenlinien:** Vorfahren erscheinen beim zweiten Vorkommen nur als Verweis-Karte; wer in den
   Nebenlinien doppelt vorkommt (z. B. Cousin-Ehe zweier Nebenlinien), wird aber weiter zweimal voll gezeichnet.
 - **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. ein kinderloses Geschwister eines eingeheirateten
-  Partners), wird als eigener Baum neben die anderen gestellt.
+  Partners), steht als eigener Baum ohne Linie neben dem Hauptbaum, in der Generation seiner Lebenszeit (ohne Jahr:
+  ganz unten). Ist nur ein Sterbejahr bekannt, wird geschätzt (± eine Generation).
 - Pinch-Zoom ist auf echten Touch-Geräten nicht getestet.
 
 ## Ahnentafel

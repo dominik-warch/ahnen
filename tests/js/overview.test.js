@@ -39,7 +39,7 @@ function childless() {
 }
 
 function build(rows, fams) {
-    const people = Object.fromEntries(rows.map(([id, given_name]) => [id, { id, given_name, parent_family_id: null }]));
+    const people = Object.fromEntries(rows.map(([id, given_name, birth_date]) => [id, { id, given_name, birth_date, parent_family_id: null }]));
     const families = Object.fromEntries(fams.map(([id, p1, p2, children]) => [id, { id, p1, p2, children }]));
     Object.values(families).forEach((f) => f.children.forEach((c) => { people[c].parent_family_id = f.id; }));
     return { people, families };
@@ -164,4 +164,23 @@ test('a wheel that counts in lines (Firefox) moves as far as one that counts in 
     const y = view(panning)[1];
     lines(panning);
     assert.equal(y - view(panning)[1], 48, 'three lines pan 48 px');
+});
+
+test('a tree not connected to the first one stands in the generation of its era, not in the first one\'s', () => {
+    const { ov, world } = overview(build(
+        [[1, 'Kind', '1990'], [2, 'Vater', '1960'], [3, 'Mutter', '1962'], [4, 'Opa', '1930'],
+            [10, 'Fremd', '1933'], [11, 'Ohne'], [12, 'Jung', '1935'], [13, 'Eltern', '1905']],
+        [[1, 2, 3, [1]], [2, 4, null, [2]], [3, 13, null, [12]]],
+    ));
+    const place = () => Object.fromEntries([...world.innerHTML.matchAll(/<button [^>]*left:([\d.]+)px;top:([\d.]+)px[^>]*data-id="(\d+)"/g)]
+        .map((m) => [m[3], { left: m[1], top: Number(m[2]) }]));
+    ov.show(1, { center: false }); // everything folded: only Kind in the first tree
+    const folded = place();
+    [10, 11, 12].forEach((id) => assert.ok(folded[id].top > folded[1].top, `${id} beside Kind's tree, not in its column`));
+
+    ov.show(4, { center: false }); // Opa on screen
+    const column = Object.fromEntries(Object.entries(place()).map(([id, p]) => [id, p.left]));
+    assert.equal(column[10], column[4], 'Fremd (1933) beside Opa (1930)');
+    assert.equal(column[12], column[4], 'Jung (1935, parent 1905) beside Opa');
+    assert.equal(column[11], column[1], 'no year: stays in the first row');
 });
