@@ -38,6 +38,20 @@ class ObsidianPersonImporter
         return $candidates->first()?->id;
     }
 
+    /**
+     * Whether the year in a link's brackets ("(1885)", "(um 1742)", "(† 1745)") is in the person's birth or death date.
+     * Names repeat across generations, so a match by name alone is only good enough to suggest, not to tick.
+     */
+    public static function fitsLink(?Person $person, string $link): bool
+    {
+        if (! $person) {
+            return false;
+        }
+
+        return ! preg_match('/\d{4}/', (string) ObsidianPersonNote::linkName($link)['hint'], $year)
+            || str_contains("{$person->birth_date} {$person->death_date}", $year[0]);
+    }
+
     /** "Nr. 496 ‹ Register ‹ Archiv", most specific first so it survives a narrow column; "neu: " when it will be created */
     public static function sourceLabel(array $source): string
     {

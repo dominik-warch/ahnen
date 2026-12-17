@@ -229,8 +229,10 @@ class ImportObsidianPerson extends Page
             'sex' => $kekule > 1 ? ($kekule % 2 === 0 ? 'm' : 'f') : null,
             'father_id' => $father,
             'mother_id' => $mother,
-            // only when every parent in the note was found: a half match would link the wrong family
-            'set_parents' => $this->note['parents'] && count(array_filter([$father, $mother])) === count($this->note['parents']),
+            // only when every parent in the note was found, with the right years: a half match would link the wrong family
+            'set_parents' => $this->note['parents'] && collect($this->note['parents'])->every(
+                fn (array $parent, int $i): bool => ObsidianPersonImporter::fitsLink(Person::find([$father, $mother][$i] ?? null), $parent['link'])
+            ),
             'replace_unsourced' => true,
             'facts' => $rows($this->note['facts']),
             'families' => array_map(fn (array $family): array => [
@@ -240,12 +242,9 @@ class ImportObsidianPerson extends Page
             ], $this->note['families']),
             'children' => array_map(function (string $link) use ($partners, $otherParent): array {
                 $child = Person::find(ObsidianPersonImporter::suggestPersonId($link));
-                // names repeat across generations: only tick when the year in the link fits the one found
-                $fits = $child && (! preg_match('/\d{4}/', (string) ObsidianPersonNote::linkName($link)['hint'], $year)
-                    || str_contains("{$child->birth_date} {$child->death_date}", $year[0]));
 
                 return [
-                    'import' => $fits && ! $child->parent_family_id && ($partners === [] || $otherParent),
+                    'import' => ObsidianPersonImporter::fitsLink($child, $link) && ! $child->parent_family_id && ($partners === [] || $otherParent),
                     'child_name' => $link,
                     'child_id' => $child?->id,
                     'partner_id' => $otherParent,

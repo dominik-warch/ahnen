@@ -238,4 +238,22 @@ class ObsidianPersonImportTest extends TestCase
             ->assertFormSet(['children.0.child_id' => $aunt->id, 'children.0.import' => false]);
         $undoRepeaterFake();
     }
+
+    public function test_parents_are_only_ticked_when_both_names_and_years_fit(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $person = fn (string $given, string $surname, string $born): Person => tap(Person::create())->addFacts([
+            ['type' => 'given_name', 'value' => $given], ['type' => 'surname', 'value' => $surname], ['type' => 'birth', 'date' => $born],
+        ]);
+        $grandfather = $person('Peter', 'Beispiel', '1780'); // the note's father is Peter Beispiel (um 1812)
+        $mother = $person('Vera', 'Muster', '1822');
+        $file = fn (): UploadedFile => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE);
+
+        Livewire::test(ImportObsidianPerson::class)->fillForm(['file' => $file()])
+            ->assertFormSet(['father_id' => $grandfather->id, 'mother_id' => $mother->id, 'set_parents' => false]);
+
+        $grandfather->facts()->where('type', 'birth')->sole()->update(['date' => 'um 1812']); // via the model: keeps birth_date in step
+        Livewire::test(ImportObsidianPerson::class)->fillForm(['file' => $file()])
+            ->assertFormSet(['set_parents' => true]);
+    }
 }
