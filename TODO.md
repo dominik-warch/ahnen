@@ -6,7 +6,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 - **Kinderlose zweite Ehen** einer Person der direkten Linie: der Partner erscheint nicht bei ihr, sondern
   als eigener Baum (siehe „Unverbundene Personen“).
-- **Herkunft eingeheirateter Partner:** Eltern und Vorfahren von Partnern in Nebenlinien erscheinen nicht.
+- **Vorfahren eingeheirateter Partner** landen zwischen den Paaren der direkten Linie und schieben sie auseinander;
+  ihre (gestrichelten) Linien kreuzen dann deren Balken. Sauberer wäre, sie außen neben das Paar zu stellen.
 - **Ahnenschwund:** Ein Vorfahr, der über zwei Linien vorkommt, erscheint zweimal.
 - **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. kinderloser Partner aus einer zweiten Ehe),
   wird als eigener Baum neben die anderen gestellt.

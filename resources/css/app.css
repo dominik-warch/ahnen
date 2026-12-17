@@ -293,6 +293,7 @@ body:not(:has(.chart.is-overview)) .only-overview { display: none; }
 .world .card .place { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .world .card.is-focus .sur { font-size: 1.05rem; }
 .edge { fill: none; stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: 1.5; stroke-linecap: square; }
+.edge.inlaw { stroke-dasharray: 5 4; } /* a married-in partner's ancestors: may cross the line's bars */
 .edge.hot { stroke: var(--accent); stroke-width: 2.25; }
 /* fold / unfold a branch, sitting on the edge where the line to the parents leaves the card */
 .twig {
