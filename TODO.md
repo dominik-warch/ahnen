@@ -20,7 +20,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 ## Datenpunkte & Quellen
 
-- Datenpunkte werden nur in der Verwaltung bearbeitet, nicht im Panel des Stammbaums.
+- Im Panel des Stammbaums lassen sich die Datenpunkte einer Person bearbeiten, aber keine Quellen zuordnen und keine
+  Datenpunkte einer Familie (Heirat) ändern; beides geht nur in der Verwaltung.
 - Orte sind Freitext, keine eigenen Einträge: „wer wohnte wann unter derselben Adresse“ geht noch nicht.
 - Adressbücher werden Eintrag für Eintrag erfasst; eine Schnellerfassung (ein Jahrgang, mehrere Personen) fehlt.
 

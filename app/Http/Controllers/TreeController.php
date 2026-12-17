@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\FactStatus;
 use App\FactType;
 use App\Filament\Resources\People\PersonResource;
 use App\Filament\Resources\Sources\SourceResource;
@@ -11,6 +12,8 @@ use App\Models\Person;
 use App\Models\Source;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class TreeController extends Controller
 {
@@ -38,7 +41,8 @@ class TreeController extends Controller
             'edit_url' => SourceResource::getUrl('edit', ['record' => $s]),
         ]]);
 
-        return view('tree', ['data' => ['people' => $people, 'families' => $families, 'sources' => $sources]]);
+        return view('tree', ['data' => ['people' => $people, 'families' => $families, 'sources' => $sources,
+            'factTypes' => FactType::options(false)]]);
     }
 
     /** @return array<string, mixed> */
@@ -50,10 +54,55 @@ class TreeController extends Controller
     }
 
     /**
+     * What the panel's editor changed: rows with an id are updated (their sources stay), rows without one are
+     * created, ids in "removed" are deleted. Nothing else is written, so data points added or corrected elsewhere
+     * since the page loaded stay. A row with nothing in it is dropped (an existing one: deleted).
+     *
+     * @return array<string, mixed>
+     */
+    public function updateFacts(Request $request, Person $person): array
+    {
+        $own = $person->facts()->pluck('id');
+        $data = $request->validate([
+            'facts' => ['present', 'array'],
+            'removed' => ['present', 'array'],
+            'removed.*' => ['integer', Rule::in($own)],
+            'facts.*.id' => ['nullable', 'integer', Rule::in($own)],
+            'facts.*.type' => ['required', Rule::in(array_keys(FactType::options(false)))],
+            'facts.*.value' => ['nullable', 'string', 'max:255'],
+            'facts.*.date' => ['nullable', 'string', 'max:255'],
+            'facts.*.place' => ['nullable', 'string', 'max:255'],
+            'facts.*.status' => ['required', Rule::enum(FactStatus::class)],
+            'facts.*.note' => ['nullable', 'string', 'max:255'],
+            'facts.*.is_primary' => ['nullable', 'boolean'],
+        ]);
+        [$rows, $emptied] = collect($data['facts'])->partition(fn (array $row): bool => filled($row['value'] ?? null) || filled($row['date'] ?? null) || filled($row['place'] ?? null));
+        $removed = collect($data['removed'])->merge($emptied->pluck('id')->filter());
+
+        DB::transaction(function () use ($person, $rows, $removed): void {
+            $person->facts()->whereIn('id', $removed)->get()->each->delete(); // one by one: keeps the cached columns in step
+            foreach ($rows as $row) {
+                $attributes = [
+                    'type' => $row['type'],
+                    'value' => $row['value'] ?? null ?: null,
+                    'date' => $row['date'] ?? null ?: null,
+                    'place' => $row['place'] ?? null ?: null,
+                    'status' => $row['status'],
+                    'note' => $row['note'] ?? null ?: null,
+                    'is_primary' => (bool) ($row['is_primary'] ?? false),
+                ];
+                filled($row['id'] ?? null) ? $person->facts()->findOrFail($row['id'])->update($attributes) : $person->facts()->create($attributes);
+            }
+        });
+
+        return $this->personJson($person->fresh()->load('facts.sources:id'));
+    }
+
+    /**
      * Data points per type in display order. Timeline kinds (occupation, residence …) list their entries by date;
      * otherwise the primary entry comes first and the rest are variants.
      *
-     * @return list<array{type: string, label: string, timeline: bool, values: list<array{value: ?string, date: ?string, place: ?string, status: string, note: ?string, sources: list<int>}>}>
+     * @return list<array{type: string, label: string, timeline: bool, values: list<array{id: int, is_primary: bool, value: ?string, date: ?string, place: ?string, status: string, note: ?string, sources: list<int>}>}>
      */
     private function factsJson(Person|Family $subject): array
     {
@@ -73,6 +122,8 @@ class TreeController extends Controller
                     'label' => $type->getLabel(),
                     'timeline' => $type->isTimeline(),
                     'values' => $ordered->values()->map(fn (Fact $fact): array => [
+                        'id' => $fact->id,
+                        'is_primary' => $fact->is_primary,
                         'value' => $fact->value,
                         'date' => $fact->date,
                         'place' => $fact->place,

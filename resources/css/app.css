@@ -268,6 +268,22 @@ kbd {
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--card); }
 .btn.primary kbd { color: inherit; border-color: currentColor; opacity: .75; }
 .edit-link { display: inline-block; margin-top: 2rem; font-size: .8rem; color: var(--muted); }
+
+/* data point editor in the panel: one small card per data point */
+.fact-editor { margin: 1.25rem 0 .5rem; }
+.fe-list { display: grid; gap: .6rem; }
+.fe { display: grid; gap: .35rem; padding: .6rem; border: 1px solid var(--line); border-radius: .5rem; }
+.fe-head { display: grid; grid-template-columns: 1fr 7rem auto; gap: .35rem; }
+.fe-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
+.fe input:not([type=checkbox]), .fe select {
+    width: 100%; min-width: 0; padding: .3rem .45rem; font-size: .85rem;
+    background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: .35rem;
+}
+.fe input:focus, .fe select:focus { outline: none; border-color: var(--accent); }
+.fe-primary { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); }
+.fe-src { font-size: .75rem; color: var(--muted); }
+.fe-del { padding: 0 .5rem; color: var(--muted); border-radius: .35rem; cursor: pointer; }
+.fe-del:hover { color: var(--accent); }
 .edit-link:hover { color: var(--accent); }
 
 /* ---------- view toggle ---------- */

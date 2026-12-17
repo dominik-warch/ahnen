@@ -7,5 +7,6 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('auth')->group(function () {
     Route::get('/', [TreeController::class, 'show'])->name('tree');
     Route::patch('/people/{person}/notes', [TreeController::class, 'updateNotes'])->name('people.notes');
+    Route::put('/people/{person}/facts', [TreeController::class, 'updateFacts'])->name('people.facts');
     Route::get('/sources/{source}/file', SourceFileController::class)->name('sources.file');
 });

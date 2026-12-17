@@ -552,6 +552,8 @@ export function createOverview({ people, families, card, vertical = false }) {
 
     return {
         el,
+        /** Draws the cards again after a person's data changed; the camera stays. */
+        redraw: draw,
         /** Called after el is in the DOM. Unfolds whatever hides the focused person. */
         show(focusId, { center }) {
             focus = focusId;

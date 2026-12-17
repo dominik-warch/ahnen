@@ -1,6 +1,6 @@
 import { createOverview } from './overview';
 
-const { people, families, sources } = JSON.parse(document.getElementById('tree-data').textContent);
+const { people, families, sources, factTypes } = JSON.parse(document.getElementById('tree-data').textContent);
 const csrf = document.querySelector('meta[name=csrf-token]').content;
 const GENERATIONS = 4;
 
@@ -13,7 +13,9 @@ const params = new URLSearchParams(location.search);
 const initial = Number(params.get('p'));
 let focusId = people[initial] ? initial : Number(Object.keys(people)[0]);
 let mode = params.get('v') === 'gesamt' ? 'gesamt' : 'tafel';
-let editing = false;
+let editing = false; // the notes
+let editingFacts = false;
+let removedFacts = []; // ids taken out in the open editor
 // orientation is a per-viewer preference, not part of the shared link
 const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 let dir = stored('ahnen.dir') === 'v' ? 'v' : 'h';
@@ -105,6 +107,33 @@ const factList = (facts) => {
 };
 const group = (title, body) => body ? `<section class="group"><h2>${title}</h2>${body}</section>` : '';
 
+// ---------- data point editor: one card per data point, saved as the person's whole list ----------
+const options = (pairs, selected) => pairs.map(([value, label]) => `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label)}</option>`).join('');
+const factCard = (v = { type: 'residence', status: 'unchecked', sources: [] }) => `<fieldset class="fe" data-fact-id="${v.id ?? ''}">
+        <div class="fe-head">
+            <select name="type" aria-label="Art">${options(Object.entries(factTypes), v.type)}</select>
+            <select name="status" aria-label="Beleg">${options(Object.entries(STATUS).map(([k, [, label]]) => [k, label]), v.status)}</select>
+            <button type="button" class="fe-del" data-action="fact-remove" aria-label="Datenpunkt entfernen" title="Entfernen">✕</button>
+        </div>
+        <input name="value" value="${esc(v.value ?? '')}" placeholder="Wert / Bemerkung" aria-label="Wert">
+        <div class="fe-pair">
+            <input name="date" value="${esc(v.date ?? '')}" placeholder="Datum, z. B. um 1890" aria-label="Datum">
+            <input name="place" value="${esc(v.place ?? '')}" placeholder="Ort" aria-label="Ort">
+        </div>
+        <input name="note" value="${esc(v.note ?? '')}" placeholder="Anmerkung" aria-label="Anmerkung">
+        <label class="fe-primary"><input type="checkbox" name="is_primary" ${v.is_primary ? 'checked' : ''}> Hauptwert</label>
+        ${v.sources.length ? `<p class="fe-src">Quellen bleiben: ${v.sources.map((id) => esc(sources[id]?.title ?? '')).join(' · ')}</p>` : ''}
+    </fieldset>`;
+const factEditor = (facts) => `<div class="fact-editor">
+        <div class="fe-list">${(facts ?? []).flatMap((f) => f.values.map((v) => factCard({ ...v, type: f.type }))).join('')}</div>
+        <div class="note-actions">
+            <button class="btn" data-action="fact-add">+ Datenpunkt</button>
+            <button class="btn primary" data-action="facts-save">Speichern <kbd>Strg ↵</kbd></button>
+            <button class="btn" data-action="facts-cancel">Abbrechen <kbd>Esc</kbd></button>
+            <span class="hint">Quellen werden in der Verwaltung zugeordnet</span>
+        </div>
+    </div>`;
+
 function renderPanel() {
     const p = people[focusId];
     const unions = unionsOf(p.id).map((f) => {
@@ -133,7 +162,7 @@ function renderPanel() {
             <h1>${esc(p.surname ?? '(unbekannt)')}</h1>
             ${p.occupation ? `<p class="muted">${esc(p.occupation)}</p>` : ''}
         </header>
-        ${factList(p.facts)}
+        ${editingFacts ? factEditor(p.facts) : `${factList(p.facts)}<button class="btn" data-action="facts-edit">Datenpunkte bearbeiten <kbd>d</kbd></button>`}
         ${group('Eltern', parentChips(p))}
         ${group('Partner & Kinder', unions)}
         ${group('Geschwister', wrapChips(siblingsOf(p)))}
@@ -141,6 +170,7 @@ function renderPanel() {
         <a class="edit-link" href="${esc(p.edit_url)}">In der Verwaltung bearbeiten ↗</a>`;
 
     panel.querySelectorAll('.notes a[href^="http"]').forEach((a) => Object.assign(a, { target: '_blank', rel: 'noopener' }));
+    if (editingFacts) panel.querySelector('.fact-editor input[name=value]')?.focus();
     if (editing) {
         const ta = document.getElementById('notes-input');
         ta.focus();
@@ -178,7 +208,7 @@ function render({ center = true } = {}) {
 function go(id, { push = true, center = true } = {}) {
     if (!people[id] || id === focusId) return;
     focusId = id;
-    editing = false;
+    editing = editingFacts = false;
     if (push) history.pushState({ id, mode }, '', url());
     render({ center });
 }
@@ -213,6 +243,36 @@ async function saveNotes() {
     people[focusId] = await res.json();
     editing = false;
     renderPanel();
+}
+
+/** Sends only what changed in the editor: data points added or corrected elsewhere since the page loaded stay as they are. */
+async function saveFacts() {
+    const FIELDS = ['type', 'status', 'value', 'date', 'place', 'note'];
+    const loaded = new Map((people[focusId].facts ?? []).flatMap((f) => f.values.map((v) => [v.id, { ...v, type: f.type }])));
+    const changed = (row) => {
+        const before = loaded.get(row.id);
+        return !before || FIELDS.some((k) => (before[k] ?? '') !== row[k]) || Boolean(before.is_primary) !== row.is_primary;
+    };
+    const facts = [...panel.querySelectorAll('.fact-editor .fe')].map((fs) => ({
+        id: Number(fs.dataset.factId) || null,
+        ...Object.fromEntries(FIELDS.map((name) => [name, fs.querySelector(`[name=${name}]`).value])),
+        is_primary: fs.querySelector('[name=is_primary]').checked,
+    })).filter(changed);
+    const res = await fetch(`/people/${focusId}/facts`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        body: JSON.stringify({ facts, removed: removedFacts }),
+    });
+    if (!res.ok) {
+        // the editor and everything typed stay on screen
+        const reason = res.status === 422 ? Object.values((await res.json()).errors ?? {})[0]?.[0] : null;
+        alert(`Speichern fehlgeschlagen (${reason ?? res.status}). Die Eingaben bleiben stehen.`);
+        return;
+    }
+    people[focusId] = await res.json();
+    editingFacts = false;
+    overview?.redraw(); // names and dates are on the cards too
+    render({ center: false });
 }
 
 // ---------- search ----------
@@ -260,6 +320,17 @@ document.addEventListener('click', (e) => {
     const action = target.dataset.action;
     if (action === 'edit' || action === 'cancel') { editing = action === 'edit'; renderPanel(); }
     if (action === 'save') saveNotes();
+    if (action === 'facts-edit' || action === 'facts-cancel') { editingFacts = action === 'facts-edit'; removedFacts = []; renderPanel(); }
+    if (action === 'facts-save') saveFacts();
+    if (action === 'fact-remove') {
+        const card = target.closest('.fe');
+        if (card.dataset.factId) removedFacts.push(Number(card.dataset.factId));
+        card.remove();
+    }
+    if (action === 'fact-add') {
+        panel.querySelector('.fe-list').insertAdjacentHTML('beforeend', factCard());
+        panel.querySelector('.fe:last-child input[name=value]').focus();
+    }
 });
 
 document.addEventListener('keydown', (e) => {
@@ -268,13 +339,19 @@ document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { editing = false; renderPanel(); }
         return;
     }
-    if (e.target.matches('input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest('.fact-editor')) {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveFacts();
+        if (e.key === 'Escape') { editingFacts = false; renderPanel(); }
+        return;
+    }
+    if (e.target.matches('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;
     const p = people[focusId];
     const [fa, mo] = parentsOf(p);
     if (e.key === '/') { e.preventDefault(); q.focus(); }
     else if (e.key === (dir === 'v' ? 'ArrowUp' : 'ArrowRight')) { e.preventDefault(); go((e.shiftKey ? mo : fa)?.id); }
     else if (e.key === (dir === 'v' ? 'ArrowDown' : 'ArrowLeft')) { e.preventDefault(); go(childrenOf(p.id)[0]?.id); }
     else if (e.key === 'e') { e.preventDefault(); editing = true; renderPanel(); }
+    else if (e.key === 'd') { e.preventDefault(); editingFacts = true; removedFacts = []; renderPanel(); }
     else if (e.key === 'g') setMode(mode === 'gesamt' ? 'tafel' : 'gesamt');
     else if (e.key === 'o') setDir(dir === 'v' ? 'h' : 'v');
     else if (mode === 'gesamt' && e.key === '0') overview.fit();

@@ -220,4 +220,49 @@ class FactsTest extends TestCase
         $child->update(['parent_family_id' => $family->id, 'parent1_status' => 'hint']); // given along: kept
         $this->assertSame(FactStatus::Hint, $child->fresh()->parent1_status);
     }
+
+    public function test_the_panel_saves_only_what_was_changed_there(): void
+    {
+        $person = Person::create();
+        $person->addFacts([['type' => 'given_name', 'value' => 'Artur'], ['type' => 'birth', 'date' => '1888'], ['type' => 'occupation', 'value' => 'Klempner']]);
+        [$given, $birth, $occupation] = $person->facts()->orderBy('id')->get()->all();
+        $source = Source::factory()->create();
+        $birth->sources()->attach($source);
+        $row = fn (Fact $fact, array $changes = []): array => $changes + ['id' => $fact->id, 'type' => $fact->type->value, 'value' => $fact->value,
+            'date' => $fact->date, 'place' => $fact->place, 'status' => $fact->status->value, 'note' => $fact->note, 'is_primary' => $fact->is_primary];
+
+        // meanwhile, in the admin: a new data point, and the occupation corrected
+        $elsewhere = $person->facts()->create(['type' => FactType::Residence, 'value' => 'Venloer Str. 12', 'status' => FactStatus::Proven]);
+        $person->facts()->find($occupation->id)->update(['value' => 'Klempnermeister']);
+
+        $this->putJson("/people/{$person->id}/facts", ['facts' => []])->assertUnauthorized();
+        $this->actingAs(User::factory()->create());
+        $this->putJson("/people/{$person->id}/facts", [
+            'facts' => [
+                $row($given, ['value' => 'Arthur']),
+                $row($birth, ['status' => 'proven', 'place' => 'Köln']),
+                ['type' => 'religion', 'value' => 'katholisch', 'status' => 'hint', 'is_primary' => false],
+                ['type' => 'nationality', 'value' => '', 'date' => '', 'place' => '', 'status' => 'unchecked'], // added and left empty
+            ],
+            'removed' => [],
+        ])->assertOk()->assertJsonPath('given_name', 'Arthur')->assertJsonPath('birth_place', 'Köln');
+
+        $person->refresh()->load('facts.sources');
+        $this->assertEqualsCanonicalizing(['given_name', 'birth', 'occupation', 'residence', 'religion'], $person->facts->pluck('type.value')->all(), 'empty row dropped, nothing else lost');
+        $this->assertSame('Klempnermeister', $person->occupation, 'a data point the panel did not touch keeps its newer value');
+        $this->assertTrue($person->facts->contains($elsewhere), 'one added elsewhere survives');
+        $this->assertSame([$source->id], $person->primaryFact(FactType::Birth)->sources->pluck('id')->all(), 'sources stay with an edited data point');
+
+        $this->putJson("/people/{$person->id}/facts", ['facts' => [], 'removed' => [$occupation->id]])->assertOk();
+        $this->assertNull($person->fresh()->occupation, 'removed in the panel: gone, cached columns follow');
+
+        $stranger = Person::create();
+        $stranger->addFacts([['type' => 'surname', 'value' => 'Fremd']]);
+        $foreign = $stranger->facts()->sole();
+        $this->putJson("/people/{$person->id}/facts", ['facts' => [$row($foreign)], 'removed' => []])->assertJsonValidationErrors('facts.0.id');
+        $this->putJson("/people/{$person->id}/facts", ['facts' => [], 'removed' => [$foreign->id]])->assertJsonValidationErrors('removed.0');
+        $this->putJson("/people/{$person->id}/facts", ['facts' => [['type' => 'marriage', 'date' => '1912', 'status' => 'proven']], 'removed' => []])
+            ->assertJsonValidationErrors('facts.0.type');
+        $this->assertSame('Fremd', $stranger->fresh()->surname, 'another person\'s data point is never touched');
+    }
 }
