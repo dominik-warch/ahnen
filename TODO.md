@@ -4,8 +4,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 ## Gesamtansicht (Stammbaum)
 
-- **Halbgeschwister:** Kinder aus einer zweiten Ehe einer Person der direkten Linie werden nicht gezeichnet
-  (nur Geschwister aus derselben Elternfamilie).
+- **Kinderlose zweite Ehen** einer Person der direkten Linie: der Partner erscheint nicht bei ihr, sondern
+  als eigener Baum (siehe „Unverbundene Personen“).
 - **Herkunft eingeheirateter Partner:** Eltern und Vorfahren von Partnern in Nebenlinien erscheinen nicht.
 - **Ahnenschwund:** Ein Vorfahr, der über zwei Linien vorkommt, erscheint zweimal.
 - **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. kinderloser Partner aus einer zweiten Ehe),

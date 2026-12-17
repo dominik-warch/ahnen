@@ -42,8 +42,12 @@ export function createOverview({ people, families, card, vertical = false }) {
         spine.forEach((id) => { covered.add(id); cover(id); });
     });
     const sideKids = (f) => f.children.filter((c) => !line.has(c));
+    /** A line person's other families with children: the half-siblings of their line child (from family fam). */
+    const halfFamsOf = (id, fam) => unionsOf(id).filter((f) => f !== fam && f.children.length && !f.children.some((c) => line.has(c)));
+    const halfKids = (f) => [f.p1, f.p2].filter((p) => line.has(p)).flatMap((p) => halfFamsOf(p, f)).flatMap((h) => h.children);
+    const sibCount = (f) => sideKids(f).length + halfKids(f).length;
     const foldable = [...line].filter((id) => parentsOf(id).length);
-    const sideFams = famList.filter((f) => f.children.some((c) => line.has(c)) && sideKids(f).length).map((f) => f.id);
+    const sideFams = famList.filter((f) => f.children.some((c) => line.has(c)) && sibCount(f)).map((f) => f.id);
 
     const collapsed = new Set(foldable); // start folded, the focused person's line gets unfolded in show()
     const openFams = new Set();
@@ -109,21 +113,44 @@ export function createOverview({ people, families, card, vertical = false }) {
         };
     }
 
+    /** Another family of line person id: the other partner beside them, the half-siblings below. */
+    function halfBlock(f, id, sub) {
+        const other = f.p1 === id ? f.p2 : f.p1;
+        const partner = people[other] && !sub.has(other) ? other : null;
+        const inner = new Set(sub).add(other);
+        const kids = byBirth(f.children.filter((c) => !inner.has(c))).map((c) => sideBlock(c, inner));
+        const K = pack(kids.map((k) => k.contour), (d) => (d === 0 ? SIB : FAR));
+        const kidShift = kids.length ? -(K.offsets[0] + K.offsets.at(-1)) / 2 : 0;
+        return {
+            half: true,
+            contour: merge(partner ? cardContour() : new Map(), shiftC(K.contour, kidShift, -1)),
+            emit(b, depth, me) {
+                const parents = [me, partner && spot(partner, b, depth)].filter(Boolean);
+                const children = kids.map((k, i) => k.emit(b + kidShift + K.offsets[i], depth - 1));
+                if (children.length || parents.length > 1) links.push({ parents, children, half: true });
+            },
+        };
+    }
+
     /**
      * A line person with their ancestors and, when their parents' family is open, their siblings.
      * side: where the siblings go — outward ('left' for a father, 'right' for a mother) so cousins
      * do not end up between a couple, or by birth order around the person ('both') for a root.
+     * childFam: the family of their line child; when it is open, their other families sit between them and their siblings.
      */
-    function lineBlock(id, path, side) {
+    function lineBlock(id, path, side, childFam) {
         const sub = new Set(path).add(id);
         const fam = families[people[id].parent_family_id];
         const parents = collapsed.has(id) ? [] : parentsOf(id).filter((p) => !sub.has(p)); // path guards bad data loops
-        const pbs = parents.map((p, i) => lineBlock(p, sub, parents.length === 2 ? (i ? 'right' : 'left') : side));
+        const pbs = parents.map((p, i) => lineBlock(p, sub, parents.length === 2 ? (i ? 'right' : 'left') : side, fam));
         const sibs = parents.length && openFams.has(fam.id) ? byBirth(sideKids(fam).filter((c) => !sub.has(c))) : [];
         const row = side === 'left' ? [...sibs, id] : side === 'right' ? [id, ...sibs] : byBirth([id, ...sibs]);
-        const rowBlocks = row.map((c) => (c === id ? { contour: cardContour(), self: true } : sideBlock(c, sub)));
+        const self = { contour: cardContour(), self: true };
+        const rowBlocks = row.map((c) => (c === id ? self : sideBlock(c, sub)));
+        const halves = childFam && openFams.has(childFam.id) ? halfFamsOf(id, childFam).map((f) => halfBlock(f, id, sub)) : [];
+        rowBlocks.splice(rowBlocks.indexOf(self) + (side === 'left' ? 0 : 1), 0, ...halves);
         const S = pack(rowBlocks.map((r) => r.contour), (d) => (d === 0 ? SIB : FAR));
-        const sx = S.offsets[row.indexOf(id)];
+        const sx = S.offsets[rowBlocks.indexOf(self)];
 
         // order along the axis: father's block, the sibling row, mother's block
         const gapAt = (d) => (d === 1 ? GAP : FAR);
@@ -144,9 +171,12 @@ export function createOverview({ people, families, card, vertical = false }) {
             emit(b, depth) {
                 const base = b - anchor;
                 const pSpots = pbs.map((p, i) => p.emit(base + (i ? mx : 0), depth + 1));
-                const rowSpots = rowBlocks.map((r, i) => (r.self ? spot(id, base + dS + S.offsets[i], depth) : r.emit(base + dS + S.offsets[i], depth)));
-                if (pSpots.length) links.push({ parents: pSpots, children: rowSpots, fam: fam.id });
-                return rowSpots[row.indexOf(id)];
+                const at = (i) => base + dS + S.offsets[i];
+                const me = spot(id, at(rowBlocks.indexOf(self)), depth);
+                const rowSpots = rowBlocks.map((r, i) => (r.self ? me : r.emit(at(i), depth, me)));
+                const children = rowSpots.filter((s, i) => !rowBlocks[i].half);
+                if (pSpots.length) links.push({ parents: pSpots, children, fam: fam.id });
+                return me;
             },
         };
     }
@@ -171,7 +201,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     }
 
     /** Elbow connector: each parent → bar between the generations → each child; partners without children get a plain line. */
-    function elbow({ parents, children }) {
+    function elbow({ parents, children, half }) {
         const cls = `edge ${children.map((c) => `c${c.id}`).join(' ')} ${parents.map((p) => `p${p.id}`).join(' ')}`;
         if (!children.length) {
             const [a, b] = parents;
@@ -180,11 +210,11 @@ export function createOverview({ people, families, card, vertical = false }) {
                 : `<path class="${cls}" d="M${a.x},${a.y + H / 2}V${b.y - H / 2}"/>`;
         }
         if (vertical) {
-            const from = parents[0].y + H / 2, to = children[0].y - H / 2, mid = (from + to) / 2;
+            const from = parents[0].y + H / 2, to = children[0].y - H / 2, mid = (from + to) / 2 - (half ? 16 : 0); // own bar, apart from the line family's
             const xs = [...parents, ...children].map((s) => s.x);
             return `<path class="${cls}" d="${parents.map((p) => `M${p.x},${from}V${mid}`).join('')}M${Math.min(...xs)},${mid}H${Math.max(...xs)}${children.map((c) => `M${c.x},${mid}V${to}`).join('')}"/>`;
         }
-        const from = parents[0].x - W / 2, to = children[0].x + W / 2, mid = (from + to) / 2;
+        const from = parents[0].x - W / 2, to = children[0].x + W / 2, mid = (from + to) / 2 + (half ? 16 : 0);
         const ys = [...parents, ...children].map((s) => s.y);
         return `<path class="${cls}" d="${parents.map((p) => `M${p.x - W / 2},${p.y}H${mid}`).join('')}M${mid},${Math.min(...ys)}V${Math.max(...ys)}${children.map((c) => `M${mid},${c.y}H${to}`).join('')}"/>`;
     }
@@ -202,7 +232,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     function sibTwig({ parents, children, fam }) {
         if (!fam || !sideFams.includes(fam)) return '';
         const open = openFams.has(fam);
-        const n = sideKids(families[fam]).length;
+        const n = sibCount(families[fam]);
         const c = parents.reduce((sum, p) => sum + (vertical ? p.x : p.y), 0) / parents.length;
         const between = ((vertical ? parents[0].y + H / 2 : parents[0].x - W / 2) + (vertical ? children[0].y - H / 2 : children[0].x + W / 2)) / 2;
         const [x, y] = vertical ? [c, between] : [between, c];
@@ -257,15 +287,20 @@ export function createOverview({ people, families, card, vertical = false }) {
     }
     const flip = (set, v) => (set.has(v) ? set.delete(v) : set.add(v));
 
+    /** The line child whose open family shows f: f's own line child, or for a half family that of its line partner. */
+    const lineKidOf = (f) => f.children.find((c) => line.has(c))
+        ?? [f.p1, f.p2].filter((p) => line.has(p)).flatMap((p) => unionsOf(p)).flatMap((u) => u.children).find((c) => line.has(c));
+
     /** Opens whatever hides id: the side-line family it hangs off and the folded ancestors above that. Returns whether anything changed. */
     function reveal(id) {
         let cur = id, opened = false;
         for (let i = 0; i < 100 && people[cur] && !line.has(cur); i++) {
             const fam = families[people[cur].parent_family_id];
-            const lineKid = fam?.children.find((c) => line.has(c));
+            const lineKid = [fam, ...unionsOf(cur)].filter(Boolean).map(lineKidOf).find(Boolean); // also: married a line person
             if (lineKid) {
-                opened = !openFams.has(fam.id) || collapsed.has(lineKid);
-                openFams.add(fam.id);
+                const lf = people[lineKid].parent_family_id;
+                opened = !openFams.has(lf) || collapsed.has(lineKid);
+                openFams.add(lf);
                 collapsed.delete(lineKid);
                 cur = lineKid;
                 break;
