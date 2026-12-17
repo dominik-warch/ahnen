@@ -22,6 +22,7 @@ export function createOverview({ people, families, card, vertical = false }) {
         return f ? [f.p1, f.p2].filter((p) => people[p]) : [];
     };
     const unionsOf = (id) => famList.filter((f) => f.p1 === id || f.p2 === id);
+    const partnerOf = (f, id) => (f.p1 === id ? f.p2 : f.p1);
     const ancestorsOf = (id, seen = new Set()) => {
         parentsOf(id).filter((p) => !seen.has(p)).forEach((p) => ancestorsOf(p, seen.add(p)));
         return seen;
@@ -31,12 +32,19 @@ export function createOverview({ people, families, card, vertical = false }) {
 
     // ---------- who forms the spine ----------
     const line = new Set(), covered = new Set(), roots = [];
+    const beside = new Set(); // childless partners drawn next to a line or married-in person
+    const join = (p) => { covered.add(p); beside.add(p); };
     const cover = (id) => unionsOf(id).forEach((f) => {
+        const partner = partnerOf(f, id);
         if (!line.has(id)) [f.p1, f.p2].filter((p) => people[p]).forEach((p) => covered.add(p)); // side-line partners
+        else if (!f.children.length && people[partner] && !covered.has(partner)) join(partner);
         f.children.filter((c) => !covered.has(c)).forEach((c) => { covered.add(c); cover(c); });
     });
-    Object.values(people).forEach((p) => {
+    // in id order (the proband comes first), but people with known parents before those without, so a childless
+    // spouse without ancestry joins their partner's line instead of founding the tree
+    Object.values(people).sort((a, b) => !parentsOf(a.id).length - !parentsOf(b.id).length).forEach((p) => {
         if (covered.has(p.id) || unionsOf(p.id).some((f) => f.children.length)) return;
+        if (unionsOf(p.id).some((f) => covered.has(partnerOf(f, p.id)))) return join(p.id); // their partner is drawn already
         roots.push(p.id);
         const spine = [p.id, ...ancestorsOf(p.id)];
         spine.forEach((id) => line.add(id));
@@ -92,7 +100,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     /** A side-line person with partners beside them and all descendants below. */
     function sideBlock(id, path) {
         const sub = new Set(path).add(id);
-        const unions = unionsOf(id).map((f) => ({ f, partner: people[f.p1 === id ? f.p2 : f.p1] ? (f.p1 === id ? f.p2 : f.p1) : null }));
+        const unions = unionsOf(id).map((f) => ({ f, partner: people[partnerOf(f, id)] ? partnerOf(f, id) : null }));
         const partners = unions.filter((u) => u.partner && !sub.has(u.partner));
         const kids = unions.flatMap((u) => byBirth(u.f.children.filter((c) => !sub.has(c))).map((c) => ({ f: u.f, b: sideBlock(c, sub) })));
         const pbs = partners.map((u) => lineBlock(u.partner, sub, 'right')); // married in: their ancestors fold like the line's
@@ -122,7 +130,7 @@ export function createOverview({ people, families, card, vertical = false }) {
 
     /** Another family of line person id: the other partner beside them, the half-siblings below. */
     function halfBlock(f, id, sub) {
-        const other = f.p1 === id ? f.p2 : f.p1;
+        const other = partnerOf(f, id);
         const partner = people[other] && !sub.has(other) ? other : null;
         const inner = new Set(sub).add(other);
         const kids = byBirth(f.children.filter((c) => !inner.has(c))).map((c) => sideBlock(c, inner));
@@ -157,7 +165,8 @@ export function createOverview({ people, families, card, vertical = false }) {
         const self = { contour: cardContour(), self: true };
         const rowBlocks = row.map((c) => (c === id ? self : sideBlock(c, sub)));
         const halves = childFam && openFams.has(childFam.id) ? halfFamsOf(id, childFam).map((f) => halfBlock(f, id, sub)) : [];
-        rowBlocks.splice(rowBlocks.indexOf(self) + (side === 'left' ? 0 : 1), 0, ...halves);
+        const spouses = unionsOf(id).filter((f) => !f.children.length && beside.has(partnerOf(f, id))).map((f) => halfBlock(f, id, sub));
+        rowBlocks.splice(rowBlocks.indexOf(self) + (side === 'left' ? 0 : 1), 0, ...(side === 'left' ? [...halves, ...spouses] : [...spouses, ...halves])); // spouses right beside them
         const S = pack(rowBlocks.map((r) => r.contour), (d) => (d === 0 ? SIB : FAR));
         const sx = S.offsets[rowBlocks.indexOf(self)];
 
@@ -213,7 +222,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     function elbow({ parents, children, aside, inlaw }) {
         const cls = `edge ${inlaw ? 'inlaw' : ''} ${children.map((c) => `c${c.id}`).join(' ')} ${parents.map((p) => `p${p.id}`).join(' ')}`;
         if (!children.length) {
-            const [a, b] = parents;
+            const [a, b] = [...parents].sort((p, q) => p.b - q.b); // a spouse may sit on either side
             return vertical
                 ? `<path class="${cls}" d="M${a.x + W / 2},${a.y}H${b.x - W / 2}"/>`
                 : `<path class="${cls}" d="M${a.x},${a.y + H / 2}V${b.y - H / 2}"/>`;
@@ -298,7 +307,9 @@ export function createOverview({ people, families, card, vertical = false }) {
 
     /** The line child whose open family shows f: f's own line child, or for a half family that of its line partner. */
     const lineKidOf = (f) => f.children.find((c) => line.has(c))
-        ?? [f.p1, f.p2].filter((p) => line.has(p)).flatMap((p) => unionsOf(p)).flatMap((u) => u.children).find((c) => line.has(c));
+        ?? (f.children.length // a childless marriage hangs off nobody's family
+            ? [f.p1, f.p2].filter((p) => line.has(p)).flatMap((p) => unionsOf(p)).flatMap((u) => u.children).find((c) => line.has(c))
+            : undefined);
 
     /** Opens whatever hides id: the side-line family it hangs off and the folded ancestors above that. Returns whether anything changed. */
     function reveal(id) {
@@ -325,7 +336,7 @@ export function createOverview({ people, families, card, vertical = false }) {
             }
             // climb via a parent that is itself on a side line, else via a partner (married in)
             const next = fam && [fam.p1, fam.p2].find((p) => covered.has(p));
-            cur = next ?? unionsOf(cur).map((f) => (f.p1 === cur ? f.p2 : f.p1)).find((p) => covered.has(p) && p !== cur);
+            cur = next ?? unionsOf(cur).map((f) => partnerOf(f, cur)).find((p) => covered.has(p) && p !== cur);
         }
         const hiding = [...collapsed].filter((a) => ancestorsOf(a).has(cur) || ancestorsOf(a).has(id));
         hiding.forEach((a) => collapsed.delete(a));

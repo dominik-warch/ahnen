@@ -4,13 +4,11 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 ## Gesamtansicht (Stammbaum)
 
-- **Kinderlose zweite Ehen** einer Person der direkten Linie: der Partner erscheint nicht bei ihr, sondern
-  als eigener Baum (siehe „Unverbundene Personen“).
 - **Vorfahren eingeheirateter Partner** landen zwischen den Paaren der direkten Linie und schieben sie auseinander;
   ihre (gestrichelten) Linien kreuzen dann deren Balken. Sauberer wäre, sie außen neben das Paar zu stellen.
 - **Ahnenschwund:** Ein Vorfahr, der über zwei Linien vorkommt, erscheint zweimal.
-- **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. kinderloser Partner aus einer zweiten Ehe),
-  wird als eigener Baum neben die anderen gestellt.
+- **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. ein kinderloses Geschwister eines eingeheirateten
+  Partners), wird als eigener Baum neben die anderen gestellt.
 - **Klappzustand** wird nicht gespeichert; nach Neuladen oder Drehen (`o`) ist wieder alles eingeklappt.
 - **Klappen ist nicht animiert**, die Karten springen an ihre neue Stelle.
 - **Mausrad vs. Trackpad** wird heuristisch erkannt und kann bei manchen Trackpads danebenliegen.
