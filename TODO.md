@@ -31,7 +31,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 - Der Beleg-Status der Eltern-Beziehung („(✓ Belegt)“ hinter den Eltern) wird angezeigt, aber nicht gespeichert.
 - Kinder aus `**Kinder:**` werden nur verknüpft, wenn sie schon in der Datenbank sind und noch keine Eltern haben; bei
   mehreren Ehen muss der andere Elternteil von Hand gewählt werden (die Notiz sagt nicht, welches Kind aus welcher).
-- Personen werden nur über den genauen Namen gefunden (Klüppel ≠ Klaeppel); Varianten aus Datenpunkten zählen nicht.
+- Personen werden über jede gespeicherte Schreibweise gefunden, aber nicht über ähnliche, die noch nicht als Datenpunkt
+  erfasst ist (Kleppel findet Klüppel nicht).
 
 ## Daten
 

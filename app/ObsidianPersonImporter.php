@@ -23,19 +23,35 @@ class ObsidianPersonImporter
             ->all();
     }
 
-    /** "Maria Gertrud Job (1863)" → the person with that name, preferring one whose birth matches the year. */
+    /**
+     * "Maria Gertrud Job (1863)" → the person with that name, preferring one whose birth matches the year.
+     * A stored spelling ("Klaeppel" as a variant of Klüppel) only counts when nobody has it as their primary name.
+     */
     public static function suggestPersonId(?string $link): ?int
     {
         if (! $link) {
             return null;
         }
         ['name' => $name, 'hint' => $hint] = ObsidianPersonNote::linkName($link);
-        $candidates = Person::all()->filter(fn (Person $p): bool => $p->name === $name);
+        $candidates = Person::with(['facts' => fn ($query) => $query->whereIn('type', [FactType::GivenName, FactType::Surname])])->get()
+            ->filter(fn (Person $p): bool => in_array($name, self::spellings($p), true));
+        $primary = $candidates->filter(fn (Person $p): bool => $p->name === $name);
+        $candidates = $primary->isNotEmpty() ? $primary : $candidates;
         if ($candidates->count() > 1 && preg_match('/\d{4}/', (string) $hint, $year)) {
             $candidates = $candidates->filter(fn (Person $p): bool => str_contains((string) $p->birth_date, $year[0])) ?: $candidates;
         }
 
         return $candidates->first()?->id;
+    }
+
+    /** @return list<string> "Vornamen Nachname" for every stored spelling of either */
+    private static function spellings(Person $person): array
+    {
+        $all = fn (string $column, FactType $type): array => $person->facts->where('type', $type)->pluck('value')
+            ->push($person->{$column})->filter()->unique()->whenEmpty(fn ($names) => $names->push(''))->all();
+
+        return collect($all('given_name', FactType::GivenName))->crossJoin($all('surname', FactType::Surname))
+            ->map(fn (array $pair): string => trim(implode(' ', $pair)))->all();
     }
 
     /**

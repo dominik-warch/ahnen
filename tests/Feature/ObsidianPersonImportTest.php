@@ -256,4 +256,32 @@ class ObsidianPersonImportTest extends TestCase
         Livewire::test(ImportObsidianPerson::class)->fillForm(['file' => $file()])
             ->assertFormSet(['set_parents' => true]);
     }
+
+    public function test_people_are_also_found_by_a_stored_spelling_of_their_name(): void
+    {
+        $heinrich = Person::create();
+        $heinrich->addFacts([['type' => 'given_name', 'value' => 'Heinrich'], ['type' => 'surname', 'value' => 'Klüppel']]);
+        $heinrich->facts()->create(['type' => FactType::Surname, 'value' => 'Klaeppel', 'is_primary' => false]);
+        $heinrich->facts()->create(['type' => FactType::GivenName, 'value' => 'Henricus', 'is_primary' => false]);
+
+        $this->assertSame($heinrich->id, ObsidianPersonImporter::suggestPersonId('Heinrich Klaeppel (um 1797)'));
+        $this->assertSame($heinrich->id, ObsidianPersonImporter::suggestPersonId('Henricus Klaeppel (um 1797)'), 'variants of both names');
+        $this->assertNull(ObsidianPersonImporter::suggestPersonId('Heinrich Kleppel (um 1797)'), 'no guessing beyond what is stored');
+
+        $other = Person::create();
+        $other->addFacts([['type' => 'given_name', 'value' => 'Heinrich'], ['type' => 'surname', 'value' => 'Klaeppel']]);
+        $this->assertSame($other->id, ObsidianPersonImporter::suggestPersonId('Heinrich Klaeppel'), 'a primary name beats a variant');
+    }
+
+    public function test_someone_elses_name_variant_does_not_hide_the_person_with_that_primary_name(): void
+    {
+        $francesco = Person::create();
+        $francesco->addFacts([['type' => 'given_name', 'value' => 'Francesco'], ['type' => 'surname', 'value' => 'Visca']]);
+        $franz = Person::create();
+        $franz->addFacts([['type' => 'given_name', 'value' => 'Franz'], ['type' => 'surname', 'value' => 'Visca'], ['type' => 'birth', 'date' => '1858']]);
+        $franz->facts()->create(['type' => FactType::GivenName, 'value' => 'Francesco', 'is_primary' => false]);
+
+        // 1748 is a marriage year: it fits nobody's birth, which must not leave nobody
+        $this->assertSame($francesco->id, ObsidianPersonImporter::suggestPersonId('Francesco Visca (⚭ 1748)'));
+    }
 }
