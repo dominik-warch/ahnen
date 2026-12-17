@@ -218,7 +218,10 @@ export function createOverview({ people, families, card, vertical = false }) {
         trees.forEach((t, i) => t.emit(offsets[i], 0));
         const minB = Math.min(...raw.map((s) => s.b)) - SPAN / 2;
         const depths = raw.map((s) => s.depth), maxDepth = Math.max(...depths), minDepth = Math.min(...depths);
+        const seen = new Map(); // key: the n-th card of a person, so a card can be followed from one layout to the next
         raw.forEach((s) => {
+            seen.set(s.id, (seen.get(s.id) ?? -1) + 1);
+            s.key = `${s.id}.${seen.get(s.id)}`;
             s.x = vertical ? s.b - minB + M : (s.depth - minDepth) * STEP + W / 2 + M;
             s.y = vertical ? (maxDepth - s.depth) * STEP + H / 2 + M : s.b - minB + M;
         });
@@ -307,6 +310,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     /** Changes the folding, redraws, and keeps the given person still on screen while the tree reflows. */
     function refold(anchorId, change) {
         const before = spotOf(anchorId);
+        const old = new Map(spots.map((s) => [s.key, s])), oldView = { ...view };
         change();
         draw();
         const after = spotOf(anchorId);
@@ -315,6 +319,20 @@ export function createOverview({ people, families, card, vertical = false }) {
             view.y -= (after.y - before.y) * view.k;
         }
         apply();
+        glide(old, oldView);
+    }
+
+    /** Cards run from where they were on screen to their new place, new ones fade in; lines and buttons fade in at the end. */
+    function glide(old, oldView) {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const timing = { duration: 300, easing: 'cubic-bezier(.2,.7,.2,1)' };
+        world.querySelectorAll('.card').forEach((node, i) => { // cards are rendered in spot order
+            const s = spots[i], o = old.get(s.key);
+            if (!o) return node.animate({ opacity: [0, 1] }, timing);
+            const dx = (oldView.x - view.x) / view.k + o.x - s.x, dy = (oldView.y - view.y) / view.k + o.y - s.y;
+            if (dx || dy) node.animate({ translate: [`${dx}px ${dy}px`, '0 0'] }, timing); // translate: hover owns transform
+        });
+        world.querySelectorAll('svg, .twig').forEach((node) => node.animate({ opacity: [0, 1] }, { ...timing, easing: 'ease-in' }));
     }
     const flip = (set, v) => (set.has(v) ? set.delete(v) : set.add(v));
 
