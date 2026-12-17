@@ -284,4 +284,34 @@ class ObsidianPersonImportTest extends TestCase
         // 1748 is a marriage year: it fits nobody's birth, which must not leave nobody
         $this->assertSame($francesco->id, ObsidianPersonImporter::suggestPersonId('Francesco Visca (⚭ 1748)'));
     }
+
+    public function test_the_evidence_of_each_parent_is_kept_with_the_link_and_shown_in_the_tree(): void
+    {
+        $father = Person::create();
+        $mother = Person::create();
+        $family = Family::create(['partner1_id' => $mother->id, 'partner2_id' => $father->id]); // entered the other way round
+        $franz = Person::create(['parent_family_id' => $family->id]);
+        $note = ObsidianPersonNote::parse(self::NOTE); // Peter (✓ Belegt) ⚭ Vera (~ Indiz)
+
+        (new ObsidianPersonImporter)->apply($note, ['person_id' => $franz->id, 'father_id' => $father->id, 'mother_id' => $mother->id, 'set_parents' => false]);
+
+        $franz->refresh();
+        $this->assertSame([FactStatus::Hint, FactStatus::Proven], [$franz->parent1_status, $franz->parent2_status], 'each status at its parent');
+
+        $tree = $this->actingAs(User::factory()->create())->get(route('tree'))->viewData('data');
+        $this->assertSame(FactStatus::Hint, $tree['people'][$franz->id]['parent1_status']);
+    }
+
+    public function test_no_evidence_is_kept_for_a_parent_who_was_not_linked(): void
+    {
+        $father = Person::create();
+        $stranger = Person::create();
+        $franz = Person::create();
+
+        (new ObsidianPersonImporter)->apply(ObsidianPersonNote::parse(self::NOTE), [
+            'person_id' => $franz->id, 'father_id' => $father->id, 'mother_id' => $stranger->id, 'set_parents' => false,
+        ]);
+
+        $this->assertSame([null, null], [$franz->fresh()->parent1_status, $franz->fresh()->parent2_status]);
+    }
 }

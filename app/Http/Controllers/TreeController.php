@@ -89,7 +89,7 @@ class TreeController extends Controller
     private function personJson(Person $p): array
     {
         return $p->only('id', 'given_name', 'surname', 'sex', 'birth_date', 'birth_place', 'death_date',
-            'death_place', 'occupation', 'notes', 'parent_family_id') + [
+            'death_place', 'occupation', 'notes', 'parent_family_id', 'parent1_status', 'parent2_status') + [
                 'notes_html' => $p->notes_html,
                 'facts' => $this->factsJson($p),
                 'edit_url' => PersonResource::getUrl('edit', ['record' => $p]),

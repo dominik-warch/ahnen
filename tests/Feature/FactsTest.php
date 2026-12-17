@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\FactStatus;
 use App\FactType;
 use App\Filament\Resources\People\Pages\CreatePerson;
+use App\Filament\Resources\People\Pages\EditPerson;
 use App\Filament\Resources\People\Pages\ListPeople;
 use App\Filament\Resources\Sources\Pages\EditSource;
 use App\Filament\Resources\Sources\RelationManagers\FactsRelationManager;
@@ -183,5 +184,40 @@ class FactsTest extends TestCase
         $this->assertSame([FactStatus::Proven->getIcon(), 'Belegt'], $status('birth_date'));
         $this->assertSame([FactStatus::Hint->getIcon(), 'Indiz'], $status('death_date'));
         $this->assertSame([null, null], $status('occupation'), 'no data point, no status');
+    }
+
+    public function test_the_evidence_for_each_parent_is_edited_next_to_the_parent_family(): void
+    {
+        $father = Person::create();
+        $father->addFacts([['type' => 'given_name', 'value' => 'Peter'], ['type' => 'surname', 'value' => 'Beispiel']]);
+        $family = Family::create(['partner1_id' => $father->id]);
+        $child = Person::create(['parent_family_id' => $family->id]);
+
+        $undoRepeaterFake = Repeater::fake();
+        $this->actingAs(User::factory()->create());
+        Livewire::test(EditPerson::class, ['record' => $child->id])
+            ->assertSee('Beleg: Peter Beispiel')
+            ->fillForm(['parent1_status' => 'proven', 'parent2_status' => 'hint'])
+            ->call('save')->assertHasNoFormErrors();
+        $undoRepeaterFake();
+
+        $this->assertSame([FactStatus::Proven, FactStatus::Hint], [$child->fresh()->parent1_status, $child->fresh()->parent2_status]);
+    }
+
+    public function test_the_evidence_for_a_parent_goes_when_the_parent_or_the_family_changes(): void
+    {
+        $family = Family::create(['partner1_id' => Person::create()->id, 'partner2_id' => Person::create()->id]);
+        $child = Person::create(['parent_family_id' => $family->id, 'parent1_status' => 'proven', 'parent2_status' => 'hint']);
+        $sibling = Person::create(['parent_family_id' => $family->id, 'parent1_status' => 'proven', 'parent2_status' => 'hint']);
+
+        $family->update(['partner2_id' => Person::create()->id]); // the mother was the wrong one
+        $this->assertSame([FactStatus::Proven, null], [$child->fresh()->parent1_status, $child->fresh()->parent2_status]);
+        $this->assertNull($sibling->fresh()->parent2_status);
+
+        $child->update(['parent_family_id' => Family::create()->id]); // linked to another family
+        $this->assertSame([null, null], [$child->fresh()->parent1_status, $child->fresh()->parent2_status]);
+
+        $child->update(['parent_family_id' => $family->id, 'parent1_status' => 'hint']); // given along: kept
+        $this->assertSame(FactStatus::Hint, $child->fresh()->parent1_status);
     }
 }

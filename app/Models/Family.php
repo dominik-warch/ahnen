@@ -23,6 +23,18 @@ class Family extends Model
 
     protected $guarded = ['id'];
 
+    protected static function booted(): void
+    {
+        // a replaced parent does not inherit the evidence that was given for the one before
+        static::saved(function (Family $family): void {
+            foreach (['partner1_id' => 'parent1_status', 'partner2_id' => 'parent2_status'] as $partner => $status) {
+                if ($family->wasChanged($partner)) {
+                    $family->children()->update([$status => null]);
+                }
+            }
+        });
+    }
+
     public function partner1(): BelongsTo
     {
         return $this->belongsTo(Person::class, 'partner1_id');

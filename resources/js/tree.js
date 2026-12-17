@@ -73,6 +73,12 @@ const wrapChips = (list) => { const c = chips(list); return c && `<div class="ch
 // evidence status of a data point: glyph + label (the label is also the tooltip and the screen-reader text)
 const STATUS = { proven: ['✓', 'Belegt'], hint: ['~', 'Indiz'], unchecked: ['?', 'Ungeprüft'], disproven: ['✕', 'Widerlegt'] };
 const badge = (status) => `<span class="st st-${status}" title="${STATUS[status][1]}" role="img" aria-label="${STATUS[status][1]}">${STATUS[status][0]}</span>`;
+// each parent with how well the link to them is backed, when that is known
+const parentChips = (p) => {
+    const status = [p.parent1_status, p.parent2_status];
+    const c = parentsOf(p).map((q, i) => q && chip(q).replace(/<\/button>$/, `${status[i] ? ` ${badge(status[i])}` : ''}</button>`)).filter(Boolean).join('');
+    return c && `<div class="chips">${c}</div>`;
+};
 const sourceLinks = (ids) => ids.map((id) => sources[id]).filter(Boolean).map((src) => `<span class="src">
         <a href="${esc(src.url ?? src.edit_url)}" target="_blank" rel="noopener" title="${esc(src.description ?? '')}">${esc(src.title)}</a>${src.file_url ? ` <a href="${esc(src.file_url)}" target="_blank" rel="noopener">Datei</a>` : ''}
     </span>`).join('');
@@ -128,7 +134,7 @@ function renderPanel() {
             ${p.occupation ? `<p class="muted">${esc(p.occupation)}</p>` : ''}
         </header>
         ${factList(p.facts)}
-        ${group('Eltern', wrapChips(parentsOf(p)))}
+        ${group('Eltern', parentChips(p))}
         ${group('Partner & Kinder', unions)}
         ${group('Geschwister', wrapChips(siblingsOf(p)))}
         <section class="group"><h2>Notizen</h2>${notes}</section>

@@ -100,6 +100,7 @@ class ObsidianPersonImporter
             if (! empty($choices['set_parents']) && $parents && ! $alreadyLinked) {
                 $person->update(['parent_family_id' => $this->family($choices['father_id'] ?: null, $choices['mother_id'] ?: null)->id]);
             }
+            $this->keepParentEvidence($person, $note['parents'] ?? [], [$choices['father_id'] ?? null, $choices['mother_id'] ?? null]);
 
             $this->addFacts($person, $note['facts'], $choices['facts'] ?? [], (bool) ($choices['replace_unsourced'] ?? false));
 
@@ -128,6 +129,32 @@ class ObsidianPersonImporter
 
             return $person->fresh();
         });
+    }
+
+    /**
+     * The note's evidence for each parent ("(✓ Belegt)"), kept at the link to the partner of the parent family who
+     * is that parent — a family may have them in either order. A chosen parent who isn't in the family gets nothing.
+     *
+     * @param  list<array{link: string, status: ?string}>  $parents  as in the note, in the order of $parentIds
+     * @param  array<int, mixed>  $parentIds  the people chosen for them
+     */
+    private function keepParentEvidence(Person $person, array $parents, array $parentIds): void
+    {
+        $family = Family::find($person->parent_family_id);
+        foreach ($parentIds as $i => $parentId) {
+            $status = $parents[$i]['status'] ?? null;
+            if (! $family || ! $parentId || ! $status) {
+                continue;
+            }
+            $column = match ((int) $parentId) {
+                $family->partner1_id => 'parent1_status',
+                $family->partner2_id => 'parent2_status',
+                default => null,
+            };
+            if ($column) {
+                $person->update([$column => $status]);
+            }
+        }
     }
 
     /** The family of these two partners in either order, created when there is none. */
