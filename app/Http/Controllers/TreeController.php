@@ -33,7 +33,7 @@ class TreeController extends Controller
             'id' => $s->id,
             'title' => $s->path,
             'description' => $s->description,
-            'url' => $s->url,
+            'url' => $s->web_url,
             'file_url' => $s->file_path ? route('sources.file', $s) : null,
             'edit_url' => SourceResource::getUrl('edit', ['record' => $s]),
         ]]);

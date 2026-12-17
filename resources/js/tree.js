@@ -74,7 +74,7 @@ const wrapChips = (list) => { const c = chips(list); return c && `<div class="ch
 const STATUS = { proven: ['✓', 'Belegt'], hint: ['~', 'Indiz'], unchecked: ['?', 'Ungeprüft'], disproven: ['✕', 'Widerlegt'] };
 const badge = (status) => `<span class="st st-${status}" title="${STATUS[status][1]}" role="img" aria-label="${STATUS[status][1]}">${STATUS[status][0]}</span>`;
 const sourceLinks = (ids) => ids.map((id) => sources[id]).filter(Boolean).map((src) => `<span class="src">
-        <a href="${esc(/^https?:\/\//i.test(src.url ?? '') ? src.url : src.edit_url)}" target="_blank" rel="noopener" title="${esc(src.description ?? '')}">${esc(src.title)}</a>${src.file_url ? ` <a href="${esc(src.file_url)}" target="_blank" rel="noopener">Datei</a>` : ''}
+        <a href="${esc(src.url ?? src.edit_url)}" target="_blank" rel="noopener" title="${esc(src.description ?? '')}">${esc(src.title)}</a>${src.file_url ? ` <a href="${esc(src.file_url)}" target="_blank" rel="noopener">Datei</a>` : ''}
     </span>`).join('');
 // "Klempner · 1890 · Köln" / "03.04.1858 · Badorf"; on a timeline the date sits in its own column
 const factValue = (v, timeline = false) => {

@@ -57,6 +57,18 @@ class Source extends Model
         return implode(' › ', $titles);
     }
 
+    /** The nearest web link up the path: a page of a digitised book usually has none of its own, its book has. */
+    public function getWebUrlAttribute(): ?string
+    {
+        for ($source = $this, $depth = 0; $source && $depth < 10; $source = $source->parent, $depth++) {
+            if (preg_match('#^https?://#i', (string) $source->url)) {
+                return $source->url;
+            }
+        }
+
+        return null;
+    }
+
     /** @return list<int> ids of all sources below this one, so it cannot become its own ancestor */
     public function descendantIds(): array
     {

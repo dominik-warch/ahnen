@@ -104,16 +104,19 @@ class FactsTest extends TestCase
 
     public function test_a_page_cites_with_its_book_and_cannot_contain_its_own_book(): void
     {
-        $book = Source::factory()->create(['title' => 'Adressbuch Köln 1890']);
-        $page = Source::factory()->create(['title' => 'S. 412', 'parent_id' => $book->id]);
+        $book = Source::factory()->create(['title' => 'Adressbuch Köln 1890', 'url' => 'https://example.org/adressbuch-1890']);
+        $page = Source::factory()->create(['title' => 'S. 412', 'parent_id' => $book->id, 'url' => null]);
+        $scan = Source::factory()->create(['title' => 'S. 413', 'parent_id' => $book->id, 'url' => 'https://example.org/adressbuch-1890/413']);
         $fact = Fact::factory()->create(['type' => FactType::Occupation, 'value' => 'Klempner', 'date' => '1890']);
         $page->facts()->attach($fact);
 
         $this->assertSame('Adressbuch Köln 1890 › S. 412', $page->path);
-        $this->assertSame([$page->id], $book->descendantIds());
+        $this->assertEqualsCanonicalizing([$page->id, $scan->id], $book->descendantIds());
 
         $data = $this->actingAs(User::factory()->create())->get(route('tree'))->viewData('data');
         $this->assertSame('Adressbuch Köln 1890 › S. 412', $data['sources'][$page->id]['title']);
+        $this->assertSame('https://example.org/adressbuch-1890', $data['sources'][$page->id]['url'], 'a page without a link opens its book');
+        $this->assertSame('https://example.org/adressbuch-1890/413', $data['sources'][$scan->id]['url'], 'its own link wins');
 
         $book->delete();
         $this->assertNull($page->fresh()->parent_id, 'deleting a book keeps its pages and their citations');

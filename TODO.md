@@ -20,7 +20,6 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 ## Datenpunkte & Quellen
 
-- Panel verlinkt eine Seite ohne eigenen Link auf ihre Verwaltungsseite, nicht auf den Link des Buchs.
 - „Verknüpfen“ in einer Quelle sucht nur im Wert des Datenpunkts, nicht im Namen der Person.
 - Die Liste der Personen zeigt den Beleg-Status nicht.
 - Datenpunkte werden nur in der Verwaltung bearbeitet, nicht im Panel des Stammbaums.
