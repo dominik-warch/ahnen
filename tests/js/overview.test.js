@@ -79,3 +79,24 @@ test('childless partners sit beside their spouse instead of founding their own t
     assert.ok(joined(11, 13), 'Vater – Witwe');
     assert.ok(!/class="edge inlaw[^"]*\bc10\b/.test(world.innerHTML), 'Kind\'s parents stay the direct line');
 });
+
+/** Kind's grandfathers GV (father's side) and MV (mother's side) are brothers: their parents A + B come in twice. C is their sister. */
+function collapse() {
+    return build([[1, 'Kind'], [3, 'Vater'], [5, 'Mutter'], [6, 'GV'], [7, 'GM'], [8, 'MV'], [9, 'MM'], [10, 'A'], [11, 'B'], [12, 'AV'], [13, 'C']],
+        [[1, 3, 5, [1]], [2, 6, 7, [3]], [3, 8, 9, [5]], [4, 10, 11, [6, 8, 13]], [5, 12, null, [10]]]);
+}
+
+test('an ancestor reached over two lines is drawn once, the second time as a reference without ancestors', () => {
+    const { ov, world, drawn } = overview(collapse());
+    ov.show(12, { center: false });
+    assert.deepEqual(drawn().filter((n) => ['A', 'B', 'AV'].includes(n)), ['A', 'A', 'AV', 'B', 'B']);
+    assert.equal(world.innerHTML.match(/data-ref[^>]*data-id="10"|data-id="10"[^>]*data-ref/g)?.length, 1, 'one of the two A cards is the reference');
+});
+
+test('the siblings of a collapsed couple\'s children are drawn once, with one toggle', () => {
+    const { ov, world, drawn } = overview(collapse());
+    ov.show(12, { center: false }); // AV: both lines up to A + B open
+    ov.show(13, { center: false });
+    assert.deepEqual(drawn().filter((n) => ['A', 'C'].includes(n)), ['A', 'A', 'C']);
+    assert.equal(world.innerHTML.match(/data-fam="4"/g)?.length, 1);
+});

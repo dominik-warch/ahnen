@@ -6,7 +6,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 - **Vorfahren eingeheirateter Partner** landen zwischen den Paaren der direkten Linie und schieben sie auseinander;
   ihre (gestrichelten) Linien kreuzen dann deren Balken. Sauberer wäre, sie außen neben das Paar zu stellen.
-- **Ahnenschwund:** Ein Vorfahr, der über zwei Linien vorkommt, erscheint zweimal.
+- **Ahnenschwund in Nebenlinien:** Vorfahren erscheinen beim zweiten Vorkommen nur als Verweis-Karte; wer in den
+  Nebenlinien doppelt vorkommt (z. B. Cousin-Ehe zweier Nebenlinien), wird aber weiter zweimal voll gezeichnet.
 - **Unverbundene Personen:** Wer an keiner Linie hängt (z. B. ein kinderloses Geschwister eines eingeheirateten
   Partners), wird als eigener Baum neben die anderen gestellt.
 - **Klappzustand** wird nicht gespeichert; nach Neuladen oder Drehen (`o`) ist wieder alles eingeklappt.

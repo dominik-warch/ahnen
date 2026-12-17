@@ -286,6 +286,7 @@ body:not(:has(.chart.is-overview)) .only-overview { display: none; }
 .world svg { position: absolute; inset: 0; overflow: visible; }
 .world .card, .world .card.is-focus { position: absolute; width: 200px; height: 74px; padding: .5rem .8rem; justify-content: center; overflow: hidden; }
 /* fixed-size canvas cards: every line stays on one line and ends in … instead of spilling out */
+.world .card[data-ref] { border-style: dashed; border-color: var(--muted); } /* pedigree collapse: drawn in full elsewhere */
 .world .card .given, .world .card .sur { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .world .card .given { padding-right: .8rem; }
 .world .card .meta { flex-wrap: nowrap; max-width: 100%; white-space: nowrap; }

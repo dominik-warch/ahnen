@@ -90,7 +90,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     const cardContour = () => new Map([[0, { lo: -SPAN / 2, hi: SPAN / 2 }]]);
 
     // A block is { contour, emit(b, depth) → spot of its anchor person }; emit records spots and links.
-    let raw = [], links = [];
+    let raw = [], links = [], placed = new Set(); // placed: who got their ancestors (id) or siblings (`f${fam}`) drawn in this layout
     const spot = (id, b, depth) => {
         const s = { id, b, depth };
         raw.push(s);
@@ -156,11 +156,16 @@ export function createOverview({ people, families, card, vertical = false }) {
      * childFam: the family of their line child; when it is open, their other families sit between them and their siblings.
      */
     function lineBlock(id, path, side, childFam) {
+        // pedigree collapse: someone met again over a second line is just a card pointing at the first
+        if (placed.has(id)) return { contour: cardContour(), emit: (b, depth) => Object.assign(spot(id, b, depth), { ref: true }) };
+        placed.add(id);
         const sub = new Set(path).add(id);
         const fam = families[people[id].parent_family_id];
         const parents = collapsed.has(id) ? [] : parentsOf(id).filter((p) => !sub.has(p)); // path guards bad data loops
         const pbs = parents.map((p, i) => lineBlock(p, sub, parents.length === 2 ? (i ? 'right' : 'left') : side, fam));
-        const sibs = parents.length && openFams.has(fam.id) ? byBirth(sideKids(fam).filter((c) => !sub.has(c))) : [];
+        const sibsHere = parents.length && openFams.has(fam.id) && !placed.has(`f${fam.id}`); // a collapsed couple shows them once
+        if (sibsHere) placed.add(`f${fam.id}`);
+        const sibs = sibsHere ? byBirth(sideKids(fam).filter((c) => !sub.has(c))) : [];
         const row = side === 'left' ? [...sibs, id] : side === 'right' ? [id, ...sibs] : byBirth([id, ...sibs]);
         const self = { contour: cardContour(), self: true };
         const rowBlocks = row.map((c) => (c === id ? self : sideBlock(c, sub)));
@@ -202,6 +207,7 @@ export function createOverview({ people, families, card, vertical = false }) {
     let spots = [], drawnLinks = [], gw = 0, gh = 0;
     function layout() {
         raw = [];
+        placed = new Set();
         links = [];
         const trees = roots.map((id) => lineBlock(id, new Set(), 'both'));
         const { offsets } = pack(trees.map((t) => t.contour), () => FAR * 2);
@@ -248,7 +254,7 @@ export function createOverview({ people, families, card, vertical = false }) {
 
     /** Sits on the bar under a couple and shows or hides that family's side lines. */
     function sibTwig({ parents, children, fam }) {
-        if (!fam || !sideFams.includes(fam)) return '';
+        if (!fam || !sideFams.includes(fam) || parents.some((p) => p.ref)) return ''; // one toggle, at the full couple
         const open = openFams.has(fam);
         const n = sibCount(families[fam]);
         const c = parents.reduce((sum, p) => sum + (vertical ? p.x : p.y), 0) / parents.length;
@@ -277,7 +283,7 @@ export function createOverview({ people, families, card, vertical = false }) {
         layout();
         const edges = drawnLinks.map(elbow).join('');
         const cards = spots.map((s) => card(people[s.id], 1)
-            .replace('<button ', `<button style="left:${s.x - W / 2}px;top:${s.y - H / 2}px" `)).join('');
+            .replace('<button ', `<button ${s.ref ? 'data-ref title="Kommt mehrfach vor, Vorfahren beim ersten Vorkommen" ' : ''}style="left:${s.x - W / 2}px;top:${s.y - H / 2}px" `)).join('');
         world.style.width = `${gw}px`;
         world.style.height = `${gh}px`;
         el.querySelector('.fold-all').textContent = allOpen() ? 'Alle einklappen' : 'Alle ausklappen';
@@ -289,7 +295,7 @@ export function createOverview({ people, families, card, vertical = false }) {
         world.querySelectorAll(`.card[data-id="${focus}"]`).forEach((n) => n.classList.add('is-focus'));
         world.querySelectorAll(`.c${focus}, .p${focus}`).forEach((n) => n.classList.add('hot'));
     }
-    const spotOf = (id) => spots.find((s) => s.id === id);
+    const spotOf = (id) => spots.find((s) => s.id === id && !s.ref); // a reference always has its full card in the same layout
 
     /** Changes the folding, redraws, and keeps the given person still on screen while the tree reflows. */
     function refold(anchorId, change) {
@@ -440,6 +446,8 @@ export function createOverview({ people, families, card, vertical = false }) {
             e.stopPropagation();
             return;
         }
+        const ref = e.target.closest('[data-ref]');
+        if (ref) centerOn(Number(ref.dataset.id)); // to the first occurrence; the click goes on to focus the person
         const t = e.target.closest('[data-toggle]');
         if (t) {
             e.stopPropagation();
