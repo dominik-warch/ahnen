@@ -20,7 +20,6 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 ## Datenpunkte & Quellen
 
-- „Verknüpfen“ in einer Quelle sucht nur im Wert des Datenpunkts, nicht im Namen der Person.
 - Die Liste der Personen zeigt den Beleg-Status nicht.
 - Datenpunkte werden nur in der Verwaltung bearbeitet, nicht im Panel des Stammbaums.
 - Orte sind Freitext, keine eigenen Einträge: „wer wohnte wann unter derselben Adresse“ geht noch nicht.

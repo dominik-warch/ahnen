@@ -5,10 +5,14 @@ namespace Tests\Feature;
 use App\FactStatus;
 use App\FactType;
 use App\Filament\Resources\People\Pages\CreatePerson;
+use App\Filament\Resources\Sources\Pages\EditSource;
+use App\Filament\Resources\Sources\RelationManagers\FactsRelationManager;
 use App\Models\Fact;
+use App\Models\Family;
 use App\Models\Person;
 use App\Models\Source;
 use App\Models\User;
+use Filament\Actions\AttachAction;
 use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -135,5 +139,29 @@ class FactsTest extends TestCase
 
         $source->delete();
         Storage::disk('local')->assertMissing($path);
+    }
+
+    public function test_attaching_a_data_point_finds_it_by_the_name_of_its_person_or_family(): void
+    {
+        $artur = Person::create();
+        $artur->addFacts([['type' => 'given_name', 'value' => 'Artur'], ['type' => 'surname', 'value' => 'Visca'], ['type' => 'birth', 'date' => '1888']]);
+        $erna = Person::create();
+        $erna->addFacts([['type' => 'given_name', 'value' => 'Erna'], ['type' => 'surname', 'value' => 'Klein'], ['type' => 'birth', 'date' => '1888']]);
+        $marriage = Family::create(['partner1_id' => $artur->id, 'partner2_id' => $erna->id])->facts()->create(['type' => FactType::Marriage, 'date' => '1912']);
+        $arturBirth = $artur->facts()->where('type', 'birth')->sole();
+        $artur->facts()->create(['type' => FactType::Surname, 'value' => 'Viska', 'is_primary' => false]); // as an address book spells him
+        $source = Source::factory()->create();
+
+        $this->actingAs(User::factory()->create());
+        // what the search box of the attach dialog offers, as fact ids
+        $search = fn (string $words): array => array_map(fn (array $option): int => (int) $option['value'], Livewire::test(FactsRelationManager::class, ['ownerRecord' => $source, 'pageClass' => EditSource::class])
+            ->mountTableAction(AttachAction::class)
+            ->instance()->callSchemaComponentMethod('mountedActionSchema0.recordId', 'getSearchResultsForJs', ['search' => $words]));
+
+        $this->assertContains($arturBirth->id, $search('Visca 1888'), 'surname and date together');
+        $this->assertNotContains($erna->facts()->where('type', 'birth')->sole()->id, $search('Visca 1888'));
+        $this->assertSame([$marriage->id], $search('Klein 1912'), 'a family is found by a partner\'s name');
+        $this->assertContains($arturBirth->id, $search('artur'), 'given names, any case');
+        $this->assertContains($arturBirth->id, $search('Viska 1888'), 'a spelling variant of the name');
     }
 }

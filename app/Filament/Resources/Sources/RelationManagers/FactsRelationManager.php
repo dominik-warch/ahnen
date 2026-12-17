@@ -39,8 +39,9 @@ class FactsRelationManager extends RelationManager
             ])
             ->headerActions([
                 AttachAction::make()
-                    ->recordSelectSearchColumns(['value', 'date', 'place'])
-                    ->recordSelectOptionsQuery(fn (Builder $query) => $query->with('subject'))
+                    // own search instead of Filament's column search: it also looks in the person's or partners' names
+                    ->recordSelectOptionsQuery(fn (Builder $query, ?string $search): Builder => $query->with('subject')
+                        ->when(filled($search), fn (Builder $query): Builder => $query->matching($search)))
                     ->multiple(),
             ])
             ->recordActions([
