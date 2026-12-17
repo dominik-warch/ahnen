@@ -1,0 +1,150 @@
+<?php
+
+namespace App;
+
+use App\Models\Fact;
+use App\Models\Family;
+use App\Models\Person;
+use App\Models\Source;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Takes over the data points of one parsed Obsidian person note (ObsidianPersonNote) that the user
+ * ticked: matches or creates the person, links parents and partner families, and reuses or creates
+ * each source along its path (Archiv › Register › Eintrag), matched by title below the same parent.
+ */
+class ObsidianPersonImporter
+{
+    /** @return array<int, string> person id => "Name (* Geburt)", for selects */
+    public static function personOptions(): array
+    {
+        return Person::orderBy('surname')->orderBy('given_name')->get()
+            ->mapWithKeys(fn (Person $p): array => [$p->id => $p->name.($p->birth_date ? " (* {$p->birth_date})" : '')])
+            ->all();
+    }
+
+    /** "Maria Gertrud Job (1863)" → the person with that name, preferring one whose birth matches the year. */
+    public static function suggestPersonId(?string $link): ?int
+    {
+        if (! $link) {
+            return null;
+        }
+        ['name' => $name, 'hint' => $hint] = ObsidianPersonNote::linkName($link);
+        $candidates = Person::all()->filter(fn (Person $p): bool => $p->name === $name);
+        if ($candidates->count() > 1 && preg_match('/\d{4}/', (string) $hint, $year)) {
+            $candidates = $candidates->filter(fn (Person $p): bool => str_contains((string) $p->birth_date, $year[0])) ?: $candidates;
+        }
+
+        return $candidates->first()?->id;
+    }
+
+    /** "Nr. 496 ‹ Register ‹ Archiv", most specific first so it survives a narrow column; "neu: " when it will be created */
+    public static function sourceLabel(array $source): string
+    {
+        $parentId = null;
+        foreach ($source['path'] as $title) {
+            $parentId = $parentId === false ? false : (Source::where('parent_id', $parentId)->where('title', $title)->value('id') ?? false);
+        }
+
+        return ($parentId === false ? 'neu: ' : '').implode(' ‹ ', array_reverse($source['path']));
+    }
+
+    /**
+     * @param  array<string, mixed>  $note  parsed note (ObsidianPersonNote::parse)
+     * @param  array<string, mixed>  $choices  form state: person_id ('new' or id), sex, father_id, mother_id, set_parents,
+     *                                         replace_unsourced, facts[], families[{partner_id, facts[]}], append_notes, notes_text;
+     *                                         each fact row: import, type, value, date, place, status, note — rows are in
+     *                                         the note's order (the form can't add, drop or reorder them)
+     */
+    public function apply(array $note, array $choices): Person
+    {
+        return DB::transaction(function () use ($note, $choices): Person {
+            $person = $choices['person_id'] === 'new'
+                ? Person::create(['sex' => $choices['sex'] ?? null])
+                : Person::findOrFail($choices['person_id']);
+
+            $parents = array_values(array_filter([$choices['father_id'] ?? null, $choices['mother_id'] ?? null]));
+            $current = $person->parentFamily;
+            $alreadyLinked = $current && array_diff($parents, [$current->partner1_id, $current->partner2_id]) === [];
+            if (! empty($choices['set_parents']) && $parents && ! $alreadyLinked) {
+                $person->update(['parent_family_id' => $this->family($choices['father_id'] ?: null, $choices['mother_id'] ?: null)->id]);
+            }
+
+            $this->addFacts($person, $note['facts'], $choices['facts'] ?? [], (bool) ($choices['replace_unsourced'] ?? false));
+
+            foreach (array_values($choices['families'] ?? []) as $i => $familyChoice) {
+                $rows = array_filter($familyChoice['facts'] ?? [], fn (array $row): bool => ! empty($row['import']));
+                if ($rows === []) {
+                    continue;
+                }
+                $family = $this->family($person->id, $familyChoice['partner_id'] ?: null);
+                $this->addFacts($family, $note['families'][$i]['facts'], $rows, (bool) ($choices['replace_unsourced'] ?? false));
+            }
+
+            if (! empty($choices['append_notes']) && filled($choices['notes_text'] ?? null)) {
+                $person->update(['notes' => trim(($person->notes ? $person->notes."\n\n" : '').$choices['notes_text'])]);
+            }
+
+            return $person->fresh();
+        });
+    }
+
+    /** The family of these two partners in either order, created when there is none. */
+    private function family(?int $a, ?int $b): Family
+    {
+        return Family::where(fn ($q) => $q->where('partner1_id', $a)->where('partner2_id', $b))
+            ->orWhere(fn ($q) => $q->where('partner1_id', $b)->where('partner2_id', $a))
+            ->first()
+            ?? Family::create(['partner1_id' => $a, 'partner2_id' => $b]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $parsed  rows as parsed, holding the sources
+     * @param  array<array<string, mixed>>  $rows  the same rows as edited in the form, in the same order
+     */
+    private function addFacts(Person|Family $subject, array $parsed, array $rows, bool $replaceUnsourced): void
+    {
+        $rows = array_filter(array_values($rows), fn (array $row): bool => ! empty($row['import']) && filled($row['type']));
+        if ($replaceUnsourced) {
+            // e.g. values from the Kekulé list: unchecked, no source, no note, of a kind the note now documents
+            $subject->facts()->whereIn('type', array_unique(array_column($rows, 'type')))
+                ->where('status', FactStatus::Unchecked->value)->whereNull('note')->whereDoesntHave('sources')
+                ->get()->each->delete();
+        }
+
+        foreach ($rows as $i => $row) {
+            $attributes = [
+                'type' => $row['type'],
+                'value' => $row['value'] ?: null,
+                'date' => $row['date'] ?: null,
+                'place' => $row['place'] ?: null,
+            ];
+            // the same data point again (a second import, or the same value from another note): only add sources
+            $fact = $subject->facts()->where($attributes)->first()
+                ?? $subject->facts()->create($attributes + ['status' => $row['status'], 'note' => $row['note'] ?: null]);
+            $sourceIds = array_map(fn (array $source): int => $this->source($source)->id, $parsed[$i]['sources'] ?? []);
+            $fact->sources()->syncWithoutDetaching($sourceIds);
+        }
+    }
+
+    /** Walks Archiv › Register › Eintrag, reusing what exists; the link and scan names go to the deepest level. */
+    private function source(array $source): Source
+    {
+        $node = null;
+        foreach ($source['path'] as $depth => $title) {
+            $isLeaf = $depth === array_key_last($source['path']);
+            $node = Source::firstOrCreate(
+                ['parent_id' => $node?->id, 'title' => $title],
+                $isLeaf ? [
+                    'url' => $source['url'],
+                    'description' => $source['files'] ? 'Scans im Obsidian-Vault: '.implode(', ', $source['files']) : null,
+                ] : [],
+            );
+            if ($isLeaf && ! $node->url && $source['url']) {
+                $node->update(['url' => $source['url']]);
+            }
+        }
+
+        return $node;
+    }
+}

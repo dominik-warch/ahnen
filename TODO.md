@@ -30,6 +30,14 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 - Orte sind Freitext, keine eigenen Einträge: „wer wohnte wann unter derselben Adresse“ geht noch nicht.
 - Adressbücher werden Eintrag für Eintrag erfasst; eine Schnellerfassung (ein Jahrgang, mehrere Personen) fehlt.
 
+## Import aus Obsidian
+
+- Scans (`[[…jpg]]`) werden nicht hochgeladen, nur ihre Namen stehen in der Beschreibung der Quelle; eine Quelle hat
+  zudem nur eine Datei (Heiratseinträge haben oft zwei Seiten).
+- Der Beleg-Status der Eltern-Beziehung („(✓ Belegt)“ hinter den Eltern) wird angezeigt, aber nicht gespeichert.
+- Kinder aus `**Kinder:**` werden nicht verknüpft; das passiert beim Import des Kindes über dessen Eltern.
+- Personen werden nur über den genauen Namen gefunden (Klüppel ≠ Klaeppel); Varianten aus Datenpunkten zählen nicht.
+
 ## Daten
 
 - In der Datenbank gibt es noch keine Geschwister/Nebenlinien. Kandidaten aus den Notizen:

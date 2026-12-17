@@ -67,6 +67,23 @@ Die lokale Entwicklungs-DB **nicht** hochkopieren: sie enthält Test-Konten. Onl
 `ahnen:import-obsidian` liest die Kekulé-Tabellen unter „## Ahnenlisten“ (Vater von n = 2n, Mutter = 2n+1).
 Die Spalte „Beruf / Links“ wird unverändert in die Notizen übernommen. Läuft nur in eine leere Datenbank.
 
+## Import einzelner Personen-Notizen
+
+Verwaltung → **Import aus Obsidian**: eine Notiz aus `Ahnenforschung/Personen/*.md` hochladen. Gespeichert wird erst
+mit „Übernehmen“. Vorher zeigt die Seite:
+
+- **Person**: zugeordnet über den Namen (bei Namensgleichheit das Geburtsjahr) oder „Neue Person anlegen“.
+- **Eltern**: aus `**Eltern:**`; als Elternfamilie verknüpft wird nur, wenn beide gefunden wurden (sonst selbst wählen).
+  Eine bestehende Elternfamilie mit diesen Eltern bleibt.
+- **Datenpunkte**: jede Zeile `- [x] **Art** · Wert · Datum · Ort · Status` als Tabellenzeile zum An-/Abhaken und
+  Korrigieren; vorausgewählt ist, was in der Notiz angehakt ist. Optional ersetzen sie ungeprüfte Einträge ohne
+  Quelle derselben Art (z. B. aus der Ahnenliste). Derselbe Datenpunkt ein zweites Mal bekommt nur die Quellen dazu.
+- **Quellen**: `Quelle: A › B › C · [Link](…) · [[scan.jpg]]` wird Ebene für Ebene wiederverwendet (gleicher Titel
+  unter gleicher übergeordneter Quelle) oder angelegt; Link und Scan-Namen landen an der untersten Ebene.
+  „neu:“ in der Tabelle heißt: wird angelegt.
+- **Familien**: `## Familie: ⚭ [[…]]` mit Heirat, Trauzeugen …; die Familie wird gefunden oder angelegt.
+- **Notizen**: „Kurz“, „Offen“ und ein Link zurück zur Obsidian-Notiz.
+
 ## Ansichten
 
 - **Ahnentafel**: 4 Generationen ab der gewählten Person.

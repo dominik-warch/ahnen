@@ -1,0 +1,182 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\FactStatus;
+use App\FactType;
+use App\Filament\Pages\ImportObsidianPerson;
+use App\Models\Family;
+use App\Models\Person;
+use App\Models\Source;
+use App\Models\User;
+use App\ObsidianPersonImporter;
+use App\ObsidianPersonNote;
+use Filament\Forms\Components\Repeater;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ObsidianPersonImportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const NOTE = <<<'MD'
+    ---
+    tags: [person]
+    ---
+
+    # Franz Beispiel (1858)
+
+    **Kekulé:** Anna 16  
+    **Kurz:** Klempner in Musterstadt.  
+    **Eltern:** [[Peter Beispiel (um 1812)]] (✓ Belegt) ⚭ [[Vera Muster (um 1822)]] (~ Indiz)  
+    **Partner:** [[Gerda Probe (1863)]]  
+
+    ## Datenpunkte
+
+    - [x] **Nachname** · Beispiel · 15.05.1884 · ✓ Belegt
+        - Quelle: Landesarchiv › Heiratsregister 1884 › Nr. 496 · [Link](https://example.org/496) · [[scan 1.jpg]] · [[scan 2.jpg]]
+    - [x] **Nachname** · Bayspiel · 1886 · Musterstadt · ✓ Belegt
+        - Quelle: Adressbücher › Adressbuch 1886, S. 215 · [Link](https://example.org/1886)
+    - [x] **Geburt** · 19.11.1858 · Dorf (heute Stadt) · ~ Indiz
+        - Quelle: Landesarchiv › Heiratsregister 1884 › Nr. 496 · [Link](https://example.org/496)
+        - Anmerkung: Jahr unsicher gelesen
+    - [x] **Taufe** · Dorf · ? Ungeprüft
+        - Quelle: Kirchenbuch Dorf
+    - [ ] **Erwähnung / Sonstiges** · Geburtseintrag nicht eingesehen · zwischen 09.08.1891 und 08.08.1892 · Dorf · ~ Indiz
+        - Quelle: Landesarchiv › Zivilstandsregister 1858
+
+    ## Familie: ⚭ [[Gerda Probe (1863)]]
+
+    - [x] **Heirat** · Nr. 496 · 15.05.1884 · Musterstadt · ✓ Belegt
+        - Quelle: Landesarchiv › Heiratsregister 1884 › Nr. 496 · [Link](https://example.org/496)
+
+    ## Offen
+
+    - Sterbedatum suchen
+
+    ## Referenzen
+    - [[Personen]]
+    MD;
+
+    public function test_note_is_read_into_data_points_relations_and_sources(): void
+    {
+        $note = ObsidianPersonNote::parse(self::NOTE);
+
+        $this->assertSame(['Franz Beispiel (1858)', 'Franz Beispiel', 16], [$note['title'], $note['name'], $note['kekule']]);
+        $this->assertSame([['link' => 'Peter Beispiel (um 1812)', 'status' => 'proven'], ['link' => 'Vera Muster (um 1822)', 'status' => 'hint']], $note['parents']);
+        $this->assertSame(['Gerda Probe (1863)'], $note['partners']);
+        $this->assertSame(['Sterbedatum suchen'], $note['open']);
+
+        [$surname, $variant, $birth, $baptism, $mention] = $note['facts'];
+        $this->assertSame(['surname', 'Beispiel', '15.05.1884', null, 'proven'], [$surname['type'], $surname['value'], $surname['date'], $surname['place'], $surname['status']]);
+        $this->assertSame(['Bayspiel', '1886', 'Musterstadt'], [$variant['value'], $variant['date'], $variant['place']]);
+        $this->assertSame([null, '19.11.1858', 'Dorf (heute Stadt)', 'hint', 'Jahr unsicher gelesen'], [$birth['value'], $birth['date'], $birth['place'], $birth['status'], $birth['note']]);
+        $this->assertSame([null, null, 'Dorf'], [$baptism['value'], $baptism['date'], $baptism['place']], 'a lone field of an event is its place');
+        $this->assertSame(['zwischen 09.08.1891 und 08.08.1892', false], [$mention['date'], $mention['checked']]);
+        $this->assertSame([
+            'path' => ['Landesarchiv', 'Heiratsregister 1884', 'Nr. 496'],
+            'url' => 'https://example.org/496',
+            'files' => ['scan 1.jpg', 'scan 2.jpg'],
+        ], $surname['sources'][0]);
+
+        $this->assertSame('Gerda Probe (1863)', $note['families'][0]['partner']);
+        $this->assertSame(['marriage', 'Nr. 496'], [$note['families'][0]['facts'][0]['type'], $note['families'][0]['facts'][0]['value']]);
+    }
+
+    public function test_the_admin_page_proposes_the_note_and_imports_on_confirm(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $wife = Person::create();
+        $wife->addFacts([['type' => 'given_name', 'value' => 'Gerda'], ['type' => 'surname', 'value' => 'Probe']]);
+
+        $undoRepeaterFake = Repeater::fake();
+        $page = Livewire::test(ImportObsidianPerson::class)
+            ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE)])
+            ->assertFormSet(['person_id' => 'new', 'sex' => 'm', 'families.0.partner_id' => $wife->id]);
+        $this->assertSame(0, Person::where('id', '!=', $wife->id)->count(), 'reading the note saves nothing');
+
+        $page->call('import')->assertHasNoFormErrors()->assertRedirect();
+        $undoRepeaterFake();
+
+        $franz = Person::where('surname', 'Beispiel')->sole();
+        $this->assertSame(['m', '19.11.1858'], [$franz->sex, $franz->birth_date]);
+        $this->assertSame(4, $franz->facts()->count(), 'the unticked mention is left out');
+        $this->assertSame('15.05.1884', Family::where('partner2_id', $wife->id)->sole()->marriage_date);
+    }
+
+    public function test_ticked_data_points_are_imported_with_shared_sources_and_family_links(): void
+    {
+        $franz = Person::create(['sex' => 'm']);
+        $franz->addFacts([
+            ['type' => 'given_name', 'value' => 'Franz'],
+            ['type' => 'surname', 'value' => 'Beispiel'],
+            ['type' => 'birth', 'date' => '1858', 'place' => 'Dorf'], // from the Kekulé list: unchecked, no source
+        ]);
+        $father = Person::create();
+        $father->addFacts([['type' => 'given_name', 'value' => 'Peter'], ['type' => 'surname', 'value' => 'Beispiel']]);
+        $wife = Person::create();
+        $wife->addFacts([['type' => 'given_name', 'value' => 'Gerda'], ['type' => 'surname', 'value' => 'Probe']]);
+
+        $note = ObsidianPersonNote::parse(self::NOTE);
+        $this->assertSame($franz->id, ObsidianPersonImporter::suggestPersonId($note['title']));
+        $this->assertSame($wife->id, ObsidianPersonImporter::suggestPersonId($note['families'][0]['partner']));
+        $this->assertNull(ObsidianPersonImporter::suggestPersonId('Vera Muster (um 1822)'));
+
+        $choices = [
+            'person_id' => $franz->id,
+            'father_id' => $father->id,
+            'mother_id' => null,
+            'set_parents' => true,
+            'replace_unsourced' => true,
+            'facts' => array_map(fn (array $row): array => $row + ['import' => $row['checked']], $note['facts']),
+            'families' => [['partner_id' => $wife->id, 'facts' => [$note['families'][0]['facts'][0] + ['import' => true]]]],
+            'append_notes' => true,
+            'notes_text' => 'Obsidian: [[Franz Beispiel (1858)]]',
+        ];
+        (new ObsidianPersonImporter)->apply($note, $choices);
+
+        $franz->refresh()->load('facts.sources');
+        $this->assertSame($father->id, $franz->parentFamily->partner1_id);
+        $this->assertSame(['19.11.1858', 'Dorf (heute Stadt)'], [$franz->birth_date, $franz->birth_place], 'the unsourced Kekulé birth was replaced');
+        $this->assertCount(2, $franz->facts->where('type', FactType::Surname));
+        $this->assertCount(0, $franz->facts->where('type', FactType::Mention), 'unticked rows stay out');
+        $this->assertSame(FactStatus::Hint, $franz->primaryFact(FactType::Birth)->status);
+        $this->assertStringContainsString('[[Franz Beispiel (1858)]]', $franz->notes);
+
+        $page = Source::where('title', 'Nr. 496')->sole();
+        $this->assertSame('Landesarchiv › Heiratsregister 1884 › Nr. 496', $page->path);
+        $this->assertSame(['https://example.org/496', 'Scans im Obsidian-Vault: scan 1.jpg, scan 2.jpg'], [$page->url, $page->description]);
+        $this->assertSame(1, Source::where('title', 'Landesarchiv')->count(), 'shared levels are created once');
+        $this->assertSame(3, $page->facts()->count(), 'surname, birth and marriage cite the same entry');
+
+        $family = Family::where('partner1_id', $franz->id)->where('partner2_id', $wife->id)->sole();
+        $this->assertSame('15.05.1884', $family->marriage_date);
+        $this->assertSame('Nr. 496 ‹ Heiratsregister 1884 ‹ Landesarchiv', ObsidianPersonImporter::sourceLabel($note['facts'][0]['sources'][0]));
+        $this->assertSame('neu: Zivilstandsregister 1858 ‹ Landesarchiv', ObsidianPersonImporter::sourceLabel($note['facts'][4]['sources'][0]));
+
+        $parentFamily = $franz->parent_family_id;
+        $factsBefore = $franz->facts()->count();
+        (new ObsidianPersonImporter)->apply($note, ['append_notes' => false] + $choices);
+        $this->assertSame($factsBefore, $franz->facts()->count(), 'importing the same note again adds nothing twice');
+        $this->assertSame(6, Source::count(), 'sources of unticked rows are not created');
+        $this->assertSame($parentFamily, $franz->fresh()->parent_family_id, 'an existing parent family with the chosen parents stays');
+        $this->assertSame(2, Family::count(), 'no half family for a parent that was not matched');
+    }
+
+    public function test_a_half_matched_parent_pair_keeps_the_existing_parent_family(): void
+    {
+        $father = Person::create();
+        $mother = Person::create();
+        $family = Family::create(['partner1_id' => $father->id, 'partner2_id' => $mother->id]);
+        $child = Person::create(['parent_family_id' => $family->id]);
+
+        (new ObsidianPersonImporter)->apply(['facts' => [], 'families' => []], [
+            'person_id' => $child->id, 'father_id' => $father->id, 'mother_id' => null, 'set_parents' => true,
+        ]);
+
+        $this->assertSame($family->id, $child->fresh()->parent_family_id);
+        $this->assertSame(1, Family::count());
+    }
+}
