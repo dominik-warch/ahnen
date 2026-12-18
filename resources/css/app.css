@@ -281,7 +281,11 @@ kbd {
 }
 .fe input:focus, .fe select:focus { outline: none; border-color: var(--accent); }
 .fe-primary { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); }
-.fe-src { font-size: .75rem; color: var(--muted); }
+.fe-src { display: grid; gap: .3rem; }
+.fe-src-list { display: flex; flex-wrap: wrap; gap: .3rem; }
+.src-chip { display: inline-flex; align-items: center; gap: .25rem; padding: .1rem .2rem .1rem .45rem; font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: .35rem; }
+.src-chip button { padding: 0 .2rem; cursor: pointer; }
+.src-chip button:hover { color: var(--accent); }
 .fe-del { padding: 0 .5rem; color: var(--muted); border-radius: .35rem; cursor: pointer; }
 .fe-del:hover { color: var(--accent); }
 .edit-link:hover { color: var(--accent); }

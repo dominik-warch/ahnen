@@ -265,4 +265,28 @@ class FactsTest extends TestCase
             ->assertJsonValidationErrors('facts.0.type');
         $this->assertSame('Fremd', $stranger->fresh()->surname, 'another person\'s data point is never touched');
     }
+
+    public function test_the_panel_assigns_and_removes_sources_of_a_data_point(): void
+    {
+        $person = Person::create();
+        $person->addFacts([['type' => 'birth', 'date' => '1888'], ['type' => 'death', 'date' => '1950']]);
+        [$birth, $death] = $person->facts()->orderBy('id')->get()->all();
+        [$church, $registry, $census] = Source::factory()->count(3)->create()->all();
+        $birth->sources()->attach($church);
+        $death->sources()->attach($registry);
+        $row = fn (Fact $fact, array $changes): array => $changes + ['id' => $fact->id, 'type' => $fact->type->value, 'date' => $fact->date, 'status' => 'unchecked'];
+
+        $this->actingAs(User::factory()->create());
+        $this->putJson("/people/{$person->id}/facts", ['removed' => [], 'facts' => [
+            $row($birth, ['sources' => [$registry->id, $census->id]]), // church taken off, two assigned
+            ['type' => 'baptism', 'date' => '1888', 'status' => 'hint', 'sources' => [$church->id]],
+        ]])->assertOk()->assertJsonPath('facts.0.values.0.sources', [$registry->id, $census->id]);
+
+        $this->assertEqualsCanonicalizing([$registry->id, $census->id], $birth->sources()->pluck('sources.id')->all());
+        $this->assertSame([$church->id], $person->facts()->where('type', 'baptism')->sole()->sources()->pluck('sources.id')->all());
+        $this->assertSame([$registry->id], $death->sources()->pluck('sources.id')->all(), 'a data point sent without sources keeps them');
+
+        $this->putJson("/people/{$person->id}/facts", ['removed' => [], 'facts' => [$row($birth, ['sources' => [999]])]])
+            ->assertJsonValidationErrors('facts.0.sources.0');
+    }
 }

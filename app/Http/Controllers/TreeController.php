@@ -54,8 +54,8 @@ class TreeController extends Controller
     }
 
     /**
-     * What the panel's editor changed: rows with an id are updated (their sources stay), rows without one are
-     * created, ids in "removed" are deleted. Nothing else is written, so data points added or corrected elsewhere
+     * What the panel's editor changed: rows with an id are updated, rows without one are created, ids in "removed"
+     * are deleted. A row's sources are set only when it brings them; otherwise they stay. Nothing else is written, so data points added or corrected elsewhere
      * since the page loaded stay. A row with nothing in it is dropped (an existing one: deleted).
      *
      * @return array<string, mixed>
@@ -75,6 +75,8 @@ class TreeController extends Controller
             'facts.*.status' => ['required', Rule::enum(FactStatus::class)],
             'facts.*.note' => ['nullable', 'string', 'max:255'],
             'facts.*.is_primary' => ['nullable', 'boolean'],
+            'facts.*.sources' => ['sometimes', 'array'],
+            'facts.*.sources.*' => ['integer', 'exists:sources,id'],
         ]);
         [$rows, $emptied] = collect($data['facts'])->partition(fn (array $row): bool => filled($row['value'] ?? null) || filled($row['date'] ?? null) || filled($row['place'] ?? null));
         $removed = collect($data['removed'])->merge($emptied->pluck('id')->filter());
@@ -91,7 +93,10 @@ class TreeController extends Controller
                     'note' => $row['note'] ?? null ?: null,
                     'is_primary' => (bool) ($row['is_primary'] ?? false),
                 ];
-                filled($row['id'] ?? null) ? $person->facts()->findOrFail($row['id'])->update($attributes) : $person->facts()->create($attributes);
+                $fact = filled($row['id'] ?? null) ? tap($person->facts()->findOrFail($row['id']))->update($attributes) : $person->facts()->create($attributes);
+                if (array_key_exists('sources', $row)) {
+                    $fact->sources()->sync($row['sources']);
+                }
             }
         });
 

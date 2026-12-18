@@ -122,15 +122,30 @@ const factCard = (v = { type: 'residence', status: 'unchecked', sources: [] }) =
         </div>
         <input name="note" value="${esc(v.note ?? '')}" placeholder="Anmerkung" aria-label="Anmerkung">
         <label class="fe-primary"><input type="checkbox" name="is_primary" ${v.is_primary ? 'checked' : ''}> Hauptwert</label>
-        ${v.sources.length ? `<p class="fe-src">Quellen bleiben: ${v.sources.map((id) => esc(sources[id]?.title ?? '')).join(' · ')}</p>` : ''}
+        <div class="fe-src" data-sources="${v.sources.join(',')}">
+            <span class="fe-src-list">${sourceChips(v.sources)}</span>
+            <input class="fe-src-add" list="source-list" placeholder="+ Quelle zuordnen" aria-label="Quelle zuordnen">
+        </div>
     </fieldset>`;
+const sourceChips = (ids) => ids.map((id) => `<span class="src-chip">${esc(sources[id]?.title ?? `#${id}`)}<button type="button" data-action="src-remove" data-src="${id}" aria-label="Quelle abnehmen" title="Abnehmen">✕</button></span>`).join('');
+/** The source ids a card holds, kept on its data-sources attribute while editing. */
+const cardSources = (card, ids) => {
+    const box = card.querySelector('.fe-src');
+    if (ids) {
+        box.dataset.sources = ids.join(',');
+        box.querySelector('.fe-src-list').innerHTML = sourceChips(ids);
+    }
+    return box.dataset.sources ? box.dataset.sources.split(',').map(Number) : [];
+};
+// suggestions end in "· #id" so the chosen one is known even when two sources share a title
 const factEditor = (facts) => `<div class="fact-editor">
+        <datalist id="source-list">${Object.values(sources).map((src) => `<option value="${esc(src.title)} · #${src.id}">`).join('')}</datalist>
         <div class="fe-list">${(facts ?? []).flatMap((f) => f.values.map((v) => factCard({ ...v, type: f.type }))).join('')}</div>
         <div class="note-actions">
             <button class="btn" data-action="fact-add">+ Datenpunkt</button>
             <button class="btn primary" data-action="facts-save">Speichern <kbd>Strg ↵</kbd></button>
             <button class="btn" data-action="facts-cancel">Abbrechen <kbd>Esc</kbd></button>
-            <span class="hint">Quellen werden in der Verwaltung zugeordnet</span>
+            <span class="hint">Neue Quellen legst du in der Verwaltung an</span>
         </div>
     </div>`;
 
@@ -249,15 +264,20 @@ async function saveNotes() {
 async function saveFacts() {
     const FIELDS = ['type', 'status', 'value', 'date', 'place', 'note'];
     const loaded = new Map((people[focusId].facts ?? []).flatMap((f) => f.values.map((v) => [v.id, { ...v, type: f.type }])));
+    const sameSources = (a, b) => [...a].sort().join() === [...b].sort().join();
     const changed = (row) => {
         const before = loaded.get(row.id);
-        return !before || FIELDS.some((k) => (before[k] ?? '') !== row[k]) || Boolean(before.is_primary) !== row.is_primary;
+        return !before || FIELDS.some((k) => (before[k] ?? '') !== row[k]) || Boolean(before.is_primary) !== row.is_primary
+            || !sameSources(before.sources, row.sources);
     };
     const facts = [...panel.querySelectorAll('.fact-editor .fe')].map((fs) => ({
         id: Number(fs.dataset.factId) || null,
         ...Object.fromEntries(FIELDS.map((name) => [name, fs.querySelector(`[name=${name}]`).value])),
         is_primary: fs.querySelector('[name=is_primary]').checked,
-    })).filter(changed);
+        sources: cardSources(fs),
+    })).filter(changed)
+        // unchanged sources are left out, so the server keeps any attached elsewhere since the page loaded
+        .map((row) => (row.id && sameSources(loaded.get(row.id).sources, row.sources) ? { ...row, sources: undefined } : row));
     const res = await fetch(`/people/${focusId}/facts`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
@@ -308,6 +328,16 @@ q.addEventListener('keydown', (e) => {
 });
 
 // ---------- events ----------
+// picking a suggestion in "+ Quelle zuordnen" (or typing a title only one source has) adds that source to the card
+document.addEventListener('change', (e) => {
+    if (!e.target.matches('.fe-src-add')) return;
+    const titled = Object.values(sources).filter((src) => src.title === e.target.value.trim());
+    const id = Number(e.target.value.match(/#(\d+)$/)?.[1] ?? (titled.length === 1 ? titled[0].id : NaN));
+    const card = e.target.closest('.fe');
+    if (sources[id] && !cardSources(card).includes(id)) cardSources(card, [...cardSources(card), id]);
+    e.target.value = '';
+});
+
 document.addEventListener('click', (e) => {
     const target = e.target.closest('[data-id], [data-action], [data-mode], [data-dir]');
     if (!target) return;
@@ -326,6 +356,10 @@ document.addEventListener('click', (e) => {
         const card = target.closest('.fe');
         if (card.dataset.factId) removedFacts.push(Number(card.dataset.factId));
         card.remove();
+    }
+    if (action === 'src-remove') {
+        const card = target.closest('.fe');
+        cardSources(card, cardSources(card).filter((id) => id !== Number(target.dataset.src)));
     }
     if (action === 'fact-add') {
         panel.querySelector('.fe-list').insertAdjacentHTML('beforeend', factCard());
