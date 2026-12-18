@@ -31,8 +31,9 @@ Bekannte Lücken, bewusst noch nicht gebaut.
   zudem nur eine Datei (Heiratseinträge haben oft zwei Seiten).
 - Kinder aus `**Kinder:**` werden nur verknüpft, wenn sie schon in der Datenbank sind und noch keine Eltern haben; bei
   mehreren Ehen muss der andere Elternteil von Hand gewählt werden (die Notiz sagt nicht, welches Kind aus welcher).
-- Personen werden über jede gespeicherte Schreibweise gefunden, aber nicht über ähnliche, die noch nicht als Datenpunkt
-  erfasst ist (Kleppel findet Klüppel nicht).
+- Ähnliche Schreibweisen (Kleppel → Klüppel, höchstens zwei Buchstaben Unterschied) werden nur vorgeschlagen, wenn die
+  Notiz ein passendes Jahr nennt, und nie angehakt. Stärker abweichende Varianten (Henricus → Heinrich) findet der
+  Import erst, wenn sie als Datenpunkt gespeichert sind.
 
 ## Daten
 

@@ -51,6 +51,9 @@ class ImportObsidianPerson extends Page
     /** @var array<string, mixed> the parsed note; the form's fact rows are in its order */
     public array $note = [];
 
+    /** @var array<string, int> link => person found only by a similar spelling: marked in the form, never ticked */
+    public array $similar = [];
+
     /** @var array<string, mixed>|null */
     public ?array $data = [];
 
@@ -76,6 +79,7 @@ class ImportObsidianPerson extends Page
                 ->description(fn (): string => ($this->note['title'] ?? '').(filled($this->note['short'] ?? null) ? ' — '.$this->note['short'] : ''))
                 ->schema([
                     Select::make('person_id')->label('Übernehmen in')->required()->searchable()->live()
+                        ->helperText(fn (Get $get): ?string => $this->similarHint($this->note['title'] ?? null, $get('person_id')))
                         ->options(fn (): array => ['new' => 'Neue Person anlegen'] + $people()),
                     Select::make('sex')->label('Geschlecht')->options(['m' => 'männlich', 'f' => 'weiblich'])
                         ->visible(fn (Get $get): bool => $get('person_id') === 'new'),
@@ -86,8 +90,10 @@ class ImportObsidianPerson extends Page
                     ->map(fn (array $p): string => $p['link'].($p['status'] ? ' ('.FactStatus::from($p['status'])->getLabel().')' : ''))
                     ->join(' ⚭ '))
                 ->schema([
-                    Select::make('father_id')->label('Elternteil 1')->options($people)->searchable(),
-                    Select::make('mother_id')->label('Elternteil 2')->options($people)->searchable(),
+                    Select::make('father_id')->label('Elternteil 1')->options($people)->searchable()->live()
+                        ->helperText(fn (Get $get): ?string => $this->similarHint($this->note['parents'][0]['link'] ?? null, $get('father_id'))),
+                    Select::make('mother_id')->label('Elternteil 2')->options($people)->searchable()->live()
+                        ->helperText(fn (Get $get): ?string => $this->similarHint($this->note['parents'][1]['link'] ?? null, $get('mother_id'))),
                     Toggle::make('set_parents')->label('Als Elternfamilie verknüpfen')->inline(false)
                         ->helperText('Findet oder legt die Familie der beiden an. Eine bestehende Elternfamilie mit diesen Eltern bleibt.'),
                 ]),
@@ -105,8 +111,8 @@ class ImportObsidianPerson extends Page
                         ->itemLabel(fn (array $state): string => '⚭ '.($state['partner_name'] ?? ''))
                         ->schema([
                             TextInput::make('partner_name')->hidden(),
-                            Select::make('partner_id')->label('Partner/in in der Datenbank')->options($people)->searchable()
-                                ->helperText('Leer lassen für „unbekannt“. Die Familie wird gefunden oder angelegt.'),
+                            Select::make('partner_id')->label('Partner/in in der Datenbank')->options($people)->searchable()->live()
+                                ->helperText(fn (Get $get): string => trim($this->similarHint($get('partner_name'), $get('partner_id')).' Leer lassen für „unbekannt“. Die Familie wird gefunden oder angelegt.')),
                             $this->factRows('facts', forFamily: true),
                         ]),
                 ]),
@@ -123,8 +129,9 @@ class ImportObsidianPerson extends Page
                         ])
                         ->schema([
                             Checkbox::make('import')->hiddenLabel(),
-                            TextInput::make('child_name')->hiddenLabel()->readOnly()->dehydrated(false),
-                            Select::make('child_id')->hiddenLabel()->options($people)->searchable(),
+                            TextInput::make('child_name')->hiddenLabel()->readOnly()->dehydrated(false)
+                                ->suffix(fn (Get $get, ?string $state): ?string => $this->isSimilarChoice($state, $get('child_id')) ? 'ähnlich' : null),
+                            Select::make('child_id')->hiddenLabel()->options($people)->searchable()->live(),
                             Select::make('partner_id')->hiddenLabel()->options($people)->searchable()->placeholder('unbekannt'),
                         ]),
                 ]),
@@ -218,33 +225,46 @@ class ImportObsidianPerson extends Page
             'source' => implode(' · ', array_map(ObsidianPersonImporter::sourceLabel(...), $fact['sources'])),
             'note' => $fact['note'],
         ], $facts);
-        [$father, $mother] = array_pad(array_map(fn (array $p): ?int => ObsidianPersonImporter::suggestPersonId($p['link']), $this->note['parents']), 2, null);
+        // a stored spelling, else a similar one, remembered so the form marks it and ticks nothing on it
+        $this->similar = [];
+        $find = function (?string $link): ?int {
+            $id = ObsidianPersonImporter::suggestPersonId($link);
+            if (! $id && ($id = ObsidianPersonImporter::similarPersonId($link))) {
+                $this->similar[$link] = $id;
+            }
+
+            return $id;
+        };
+        $similar = fn (?string $link): bool => isset($this->similar[$link]);
+        // the person and a partner have no tick of their own: choosing them imports, so a similar one is only named
+        $exact = fn (?string $link): ?int => ($id = $find($link)) && ! $similar($link) ? $id : null;
+        [$father, $mother] = array_pad(array_map(fn (array $p): ?int => $find($p['link']), $this->note['parents']), 2, null);
         $kekule = $this->note['kekule'];
         // the other parent is only clear with a single partner; one the database lacks would give a half family
         $partners = $this->note['partners'];
-        $otherParent = count($partners) === 1 ? ObsidianPersonImporter::suggestPersonId($partners[0]) : null;
+        $otherParent = count($partners) === 1 ? $find($partners[0]) : null;
 
         $this->form->fill([
-            'person_id' => ObsidianPersonImporter::suggestPersonId($this->note['title']) ?? 'new',
+            'person_id' => $exact($this->note['title']) ?? 'new',
             'sex' => $kekule > 1 ? ($kekule % 2 === 0 ? 'm' : 'f') : null,
             'father_id' => $father,
             'mother_id' => $mother,
             // only when every parent in the note was found, with the right years: a half match would link the wrong family
             'set_parents' => $this->note['parents'] && collect($this->note['parents'])->every(
-                fn (array $parent, int $i): bool => ObsidianPersonImporter::fitsLink(Person::find([$father, $mother][$i] ?? null), $parent['link'])
+                fn (array $parent, int $i): bool => ! $similar($parent['link']) && ObsidianPersonImporter::fitsLink(Person::find([$father, $mother][$i] ?? null), $parent['link'])
             ),
             'replace_unsourced' => true,
             'facts' => $rows($this->note['facts']),
             'families' => array_map(fn (array $family): array => [
                 'partner_name' => $family['partner'],
-                'partner_id' => ObsidianPersonImporter::suggestPersonId($family['partner']),
+                'partner_id' => $exact($family['partner']),
                 'facts' => $rows($family['facts']),
             ], $this->note['families']),
-            'children' => array_map(function (string $link) use ($partners, $otherParent): array {
-                $child = Person::find(ObsidianPersonImporter::suggestPersonId($link));
+            'children' => array_map(function (string $link) use ($partners, $otherParent, $find, $similar): array {
+                $child = Person::find($find($link));
 
                 return [
-                    'import' => ObsidianPersonImporter::fitsLink($child, $link) && ! $child->parent_family_id && ($partners === [] || $otherParent),
+                    'import' => ! $similar($link) && ObsidianPersonImporter::fitsLink($child, $link) && ! $child->parent_family_id && ($partners === [] || ($otherParent && ! $similar($partners[0]))),
                     'child_name' => $link,
                     'child_id' => $child?->id,
                     'partner_id' => $otherParent,
@@ -257,5 +277,22 @@ class ImportObsidianPerson extends Page
                 "Obsidian: [[{$this->note['title']}]]",
             ]))),
         ]);
+    }
+
+    /** Whether the person chosen for a link is the one found only by a similar spelling. */
+    private function isSimilarChoice(?string $link, mixed $chosen): bool
+    {
+        return isset($this->similar[$link]) && (int) $chosen === $this->similar[$link];
+    }
+
+    /** Marks a choice made by a similar spelling; names the similar person while nobody is chosen yet. */
+    private function similarHint(?string $link, mixed $chosen): ?string
+    {
+        if ($this->isSimilarChoice($link, $chosen)) {
+            return '≈ Nur ähnlich geschrieben – bitte prüfen, ob es dieselbe Person ist.';
+        }
+        $person = isset($this->similar[$link]) && in_array($chosen, [null, '', 'new'], true) ? Person::find($this->similar[$link]) : null;
+
+        return $person ? '≈ Ähnlich geschrieben in der Datenbank: '.ObsidianPersonImporter::personLabel($person).' – bei Bedarf auswählen.' : null;
     }
 }

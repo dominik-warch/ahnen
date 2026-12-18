@@ -7,6 +7,7 @@ use App\Models\Family;
 use App\Models\Person;
 use App\Models\Source;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Takes over the data points of one parsed Obsidian person note (ObsidianPersonNote) that the user
@@ -19,8 +20,14 @@ class ObsidianPersonImporter
     public static function personOptions(): array
     {
         return Person::orderBy('surname')->orderBy('given_name')->get()
-            ->mapWithKeys(fn (Person $p): array => [$p->id => $p->name.($p->birth_date ? " (* {$p->birth_date})" : '')])
+            ->mapWithKeys(fn (Person $p): array => [$p->id => self::personLabel($p)])
             ->all();
+    }
+
+    /** "Heinrich Klüppel (* 03.04.1797)" */
+    public static function personLabel(Person $person): string
+    {
+        return $person->name.($person->birth_date ? " (* {$person->birth_date})" : '');
     }
 
     /**
@@ -42,6 +49,26 @@ class ObsidianPersonImporter
         }
 
         return $candidates->first()?->id;
+    }
+
+    /**
+     * For when no stored spelling matches: the person whose name is spelled nearly like the link's ("Kleppel" for
+     * Klüppel, at most two letters apart once umlauts are folded). Only with a year in the link that fits their birth
+     * or death: a near name alone is too weak, so callers suggest this match but never tick it.
+     */
+    public static function similarPersonId(?string $link): ?int
+    {
+        if (! $link || ! preg_match('/\d{4}/', (string) ObsidianPersonNote::linkName($link)['hint'])) {
+            return null;
+        }
+        $fold = fn (string $name): string => Str::lower(Str::ascii($name));
+        $name = $fold(ObsidianPersonNote::linkName($link)['name']);
+
+        return Person::with(['facts' => fn ($query) => $query->whereIn('type', [FactType::GivenName, FactType::Surname])])->get()
+            ->filter(fn (Person $p): bool => self::fitsLink($p, $link))
+            ->map(fn (Person $p): array => [$p->id, min(array_map(fn (string $s): int => levenshtein($name, $fold($s)), self::spellings($p)))])
+            ->filter(fn (array $match): bool => $match[1] <= 2)
+            ->sortBy(1)->first()[0] ?? null;
     }
 
     /** @return list<string> "Vornamen Nachname" for every stored spelling of either */

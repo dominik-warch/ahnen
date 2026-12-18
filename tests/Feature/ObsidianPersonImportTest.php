@@ -314,4 +314,84 @@ class ObsidianPersonImportTest extends TestCase
 
         $this->assertSame([null, null], [$franz->fresh()->parent1_status, $franz->fresh()->parent2_status]);
     }
+
+    public function test_a_similar_spelling_is_found_only_when_the_year_fits(): void
+    {
+        $heinrich = Person::create();
+        $heinrich->addFacts([['type' => 'given_name', 'value' => 'Heinrich'], ['type' => 'surname', 'value' => 'Klüppel'], ['type' => 'birth', 'date' => '03.04.1797']]);
+
+        $this->assertSame($heinrich->id, ObsidianPersonImporter::similarPersonId('Heinrich Kleppel (um 1797)'));
+        $this->assertNull(ObsidianPersonImporter::similarPersonId('Heinrich Kleppel'), 'a near name alone is too weak');
+        $this->assertNull(ObsidianPersonImporter::similarPersonId('Heinrich Kleppel (1850)'), 'another generation');
+        $this->assertNull(ObsidianPersonImporter::similarPersonId('Heinrich Müller (1797)'), 'not near enough');
+    }
+
+    public function test_a_person_found_by_a_similar_spelling_is_suggested_marked_and_never_ticked(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $person = fn (string $given, string $surname, string $born): Person => tap(Person::create())->addFacts([
+            ['type' => 'given_name', 'value' => $given], ['type' => 'surname', 'value' => $surname], ['type' => 'birth', 'date' => $born],
+        ]);
+        $father = $person('Peter', 'Beispil', 'um 1812'); // the note: Peter Beispiel (um 1812)
+        $mother = $person('Vera', 'Muster', 'um 1822');
+        $daughter = $person('Klara', 'Beispeil', '1885'); // the note: Klara Beispiel (1885)
+        $person('Gerda', 'Probe', '1863');
+
+        $undoRepeaterFake = Repeater::fake();
+        Livewire::test(ImportObsidianPerson::class)
+            ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE)])
+            ->assertFormSet([
+                'father_id' => $father->id, 'mother_id' => $mother->id, 'set_parents' => false,
+                'children.0.child_id' => $daughter->id, 'children.0.import' => false,
+            ])
+            ->assertSee('Nur ähnlich geschrieben');
+        $undoRepeaterFake();
+    }
+
+    public function test_a_child_is_not_ticked_when_the_other_parent_was_found_only_by_a_similar_spelling(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $person = fn (string $given, string $surname, string $born): Person => tap(Person::create())->addFacts([
+            ['type' => 'given_name', 'value' => $given], ['type' => 'surname', 'value' => $surname], ['type' => 'birth', 'date' => $born],
+        ]);
+        $daughter = $person('Klara', 'Beispiel', '1885');
+        $wife = $person('Gerda', 'Prohbe', '1863'); // the note: Gerda Probe (1863)
+
+        $undoRepeaterFake = Repeater::fake();
+        Livewire::test(ImportObsidianPerson::class)
+            ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE)])
+            ->assertFormSet(['children.0.child_id' => $daughter->id, 'children.0.partner_id' => $wife->id, 'children.0.import' => false]);
+        $undoRepeaterFake();
+    }
+
+    public function test_a_similar_person_or_partner_is_only_named_because_choosing_them_already_imports(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $person = fn (string $given, string $surname, string $born): Person => tap(Person::create())->addFacts([
+            ['type' => 'given_name', 'value' => $given], ['type' => 'surname', 'value' => $surname], ['type' => 'birth', 'date' => $born],
+        ]);
+        $person('Franz', 'Beispil', '1858'); // the note: Franz Beispiel (1858), e.g. a cousin of the same year
+        $person('Gerda', 'Prohbe', '1863'); // the note's partner: Gerda Probe (1863)
+
+        $undoRepeaterFake = Repeater::fake();
+        Livewire::test(ImportObsidianPerson::class)
+            ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE)])
+            ->assertFormSet(['person_id' => 'new', 'families.0.partner_id' => null])
+            ->assertSee('Ähnlich geschrieben in der Datenbank: Franz Beispil (* 1858)')
+            ->assertSee('Ähnlich geschrieben in der Datenbank: Gerda Prohbe (* 1863)');
+        $undoRepeaterFake();
+    }
+
+    public function test_the_similar_name_hint_goes_once_another_person_is_chosen(): void
+    {
+        $this->actingAs(User::factory()->create());
+        tap(Person::create())->addFacts([['type' => 'given_name', 'value' => 'Peter'], ['type' => 'surname', 'value' => 'Beispil'], ['type' => 'birth', 'date' => 'um 1812']]);
+        $other = Person::create();
+
+        Livewire::test(ImportObsidianPerson::class)
+            ->fillForm(['file' => UploadedFile::fake()->createWithContent('Franz Beispiel (1858).md', self::NOTE)])
+            ->assertSee('Nur ähnlich geschrieben')
+            ->fillForm(['father_id' => $other->id])
+            ->assertDontSee('Nur ähnlich geschrieben');
+    }
 }
