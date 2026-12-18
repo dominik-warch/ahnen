@@ -39,7 +39,8 @@ class SourceForm
             Textarea::make('description')->label('Inhalt / Beschreibung')->rows(5)->columnSpanFull(),
             FileUpload::make('file_path')->label('Datei (PDF oder Bild)')
                 ->disk('local')->directory('sources')->visibility('private')
-                ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif']) // no SVG: it would run scripts when opened->maxSize(20 * 1024)
+                ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif']) // no SVG: it would run scripts when opened
+                ->maxSize(20 * 1024) // in KB; Livewire's own upload limit is raised to match in AppServiceProvider
                 ->storeFileNamesIn('file_name')->preventFilePathTampering()
                 ->downloadable()->openable()->columnSpanFull(),
         ]));
