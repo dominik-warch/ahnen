@@ -11,6 +11,7 @@ use App\Models\Family;
 use App\Models\Person;
 use App\Models\Source;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -24,14 +25,7 @@ class TreeController extends Controller
         $families = Family::with('children:id,parent_family_id', 'facts.sources:id')->get()->mapWithKeys(fn (Family $f) => [$f->id => $this->familyJson($f)]);
         $sources = Source::all();
         $sources->each(fn (Source $s) => $s->setRelation('parent', $sources->find($s->parent_id))); // paths without a query per level
-        $sources = $sources->mapWithKeys(fn (Source $s) => [$s->id => [
-            'id' => $s->id,
-            'title' => $s->path,
-            'description' => $s->description,
-            'url' => $s->web_url,
-            'file_url' => $s->file_path ? route('sources.file', $s) : null,
-            'edit_url' => SourceResource::getUrl('edit', ['record' => $s]),
-        ]]);
+        $sources = $sources->mapWithKeys(fn (Source $s) => [$s->id => $this->sourceJson($s)]);
 
         return view('tree', ['data' => ['people' => $people, 'families' => $families, 'sources' => $sources,
             'factTypes' => FactType::options(false), 'familyFactTypes' => FactType::options(true)]]);
@@ -43,6 +37,20 @@ class TreeController extends Controller
         $person->update($request->validate(['notes' => ['nullable', 'string', 'max:65000']]));
 
         return $this->personJson($person);
+    }
+
+    /**
+     * A source made from the panel's source field: just a title, optionally below an existing source (a page in a
+     * book). Link, description and file are added in the admin.
+     */
+    public function storeSource(Request $request): JsonResponse
+    {
+        $source = Source::create($request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'parent_id' => ['nullable', 'integer', 'exists:sources,id'],
+        ]));
+
+        return response()->json($this->sourceJson($source), 201);
     }
 
     /** @return array<string, mixed> */
@@ -144,6 +152,19 @@ class TreeController extends Controller
                 ];
             })
             ->filter()->values()->all();
+    }
+
+    /** @return array<string, mixed> */
+    private function sourceJson(Source $s): array
+    {
+        return [
+            'id' => $s->id,
+            'title' => $s->path,
+            'description' => $s->description,
+            'url' => $s->web_url,
+            'file_url' => $s->file_path ? route('sources.file', $s) : null,
+            'edit_url' => SourceResource::getUrl('edit', ['record' => $s]),
+        ];
     }
 
     /** @return array<string, mixed> */

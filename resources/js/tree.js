@@ -146,7 +146,7 @@ const factEditor = (facts) => `<div class="fact-editor">
             <button class="btn" data-action="fact-add">+ Datenpunkt</button>
             <button class="btn primary" data-action="facts-save">Speichern <kbd>Strg ↵</kbd></button>
             <button class="btn" data-action="facts-cancel">Abbrechen <kbd>Esc</kbd></button>
-            <span class="hint">Neue Quellen legst du in der Verwaltung an</span>
+            <span class="hint">Neuer Titel legt eine Quelle an, „Buch › Seite“ darunter</span>
         </div>
     </div>`;
 
@@ -267,6 +267,9 @@ async function saveNotes() {
 
 /** Sends only what changed in the editor: data points added or corrected elsewhere since the page loaded stay as they are. */
 async function saveFacts() {
+    // a title typed but not yet taken in (Save clicked or Ctrl+Enter pressed right after typing) still counts
+    panel.querySelectorAll('.fe-src-add').forEach((input) => input.value.trim() && addTypedSource(input));
+    await sourcesPending;
     const FIELDS = ['type', 'status', 'value', 'date', 'place', 'note'];
     const { kind, id } = editingFacts;
     const store = kind === 'people' ? people : families;
@@ -335,15 +338,54 @@ q.addEventListener('keydown', (e) => {
 });
 
 // ---------- events ----------
-// picking a suggestion in "+ Quelle zuordnen" (or typing a title only one source has) adds that source to the card
-document.addEventListener('change', (e) => {
-    if (!e.target.matches('.fe-src-add')) return;
-    const titled = Object.values(sources).filter((src) => src.title === e.target.value.trim());
-    const id = Number(e.target.value.match(/#(\d+)$/)?.[1] ?? (titled.length === 1 ? titled[0].id : NaN));
-    const card = e.target.closest('.fe');
-    if (sources[id] && !cardSources(card).includes(id)) cardSources(card, [...cardSources(card), id]);
-    e.target.value = '';
-});
+/** The source a typed text names: a picked suggestion ("… · #12") or a title only one source has. */
+const namedSource = (text) => {
+    const titled = Object.values(sources).filter((src) => src.title === text);
+    const id = Number(text.match(/#(\d+)$/)?.[1] ?? (titled.length === 1 ? titled[0].id : NaN));
+    return sources[id] ? id : null;
+};
+
+/** A new source from a title nobody has; "Taufbuch St. Marien › S. 12" (or "> S. 12") puts it below that source. */
+async function createSource(text) {
+    const cut = text.match(/^(.*\S)\s*[›>]\s*([^›>]+)$/);
+    const parent = cut && namedSource(cut[1]);
+    if (cut && !parent) {
+        alert(`„${cut[1]}“ gibt es nicht als Quelle.`); // never a top-level source that only looks like a child
+        return null;
+    }
+    const title = parent ? cut[2].trim() : text;
+    if (!confirm(parent ? `Neue Quelle „${title}“ unter „${sources[parent].title}“ anlegen?` : `Neue Quelle „${title}“ anlegen?`)) return null;
+    const res = await fetch('/sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        body: JSON.stringify({ title, parent_id: parent }),
+    });
+    if (!res.ok) {
+        alert(`Quelle anlegen fehlgeschlagen (${res.status}).`);
+        return null;
+    }
+    const src = await res.json();
+    sources[src.id] = src;
+    document.getElementById('source-list')?.insertAdjacentHTML('beforeend', `<option value="${esc(src.title)} · #${src.id}">`);
+    return src.id;
+}
+
+let sourcesPending = Promise.resolve(); // sources still being created from the field: saving waits for them
+/** "+ Quelle zuordnen": a picked suggestion or a known title adds that source to the card, a new title creates it first. */
+function addTypedSource(input) {
+    const text = input.value.trim();
+    const card = input.closest('.fe');
+    input.value = '';
+    const known = Object.values(sources).some((src) => src.title === text); // a title several sources share: pick one
+    const job = (async () => {
+        const id = namedSource(text) ?? (text && !known ? await createSource(text) : null);
+        if (id && !cardSources(card).includes(id)) cardSources(card, [...cardSources(card), id]);
+    })();
+    sourcesPending = Promise.all([sourcesPending, job.catch(() => {})]);
+}
+document.addEventListener('change', (e) => { if (e.target.matches('.fe-src-add')) addTypedSource(e.target); });
+// pressing Save keeps the focus in a source field: its blur would add a chip, shift the button and lose the click
+document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-action=facts-save]')) e.preventDefault(); });
 
 document.addEventListener('click', (e) => {
     const target = e.target.closest('[data-id], [data-action], [data-mode], [data-dir]');

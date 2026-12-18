@@ -321,4 +321,20 @@ class FactsTest extends TestCase
             ->assertJsonValidationErrors('removed.0');
         $this->assertSame(1, $other->facts()->count(), 'another family\'s data point is never touched');
     }
+
+    public function test_the_panel_creates_a_source_on_its_own_or_below_another(): void
+    {
+        $book = Source::factory()->create(['title' => 'Taufbuch St. Marien']);
+
+        $this->postJson('/sources', ['title' => 'S. 12'])->assertUnauthorized();
+        $this->actingAs(User::factory()->create());
+        $this->postJson('/sources', ['title' => 'Standesamt Siegen'])->assertCreated()->assertJsonPath('title', 'Standesamt Siegen');
+        $page = $this->postJson('/sources', ['title' => 'S. 12', 'parent_id' => $book->id])->assertCreated()
+            ->assertJsonPath('title', 'Taufbuch St. Marien › S. 12')
+            ->json();
+
+        $this->assertSame($book->id, Source::find($page['id'])->parent_id);
+        $this->postJson('/sources', ['title' => ''])->assertJsonValidationErrors('title');
+        $this->postJson('/sources', ['title' => 'S. 13', 'parent_id' => 999])->assertJsonValidationErrors('parent_id');
+    }
 }

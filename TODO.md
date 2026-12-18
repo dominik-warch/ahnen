@@ -20,8 +20,8 @@ Bekannte Lücken, bewusst noch nicht gebaut.
 
 ## Datenpunkte & Quellen
 
-- Im Panel des Stammbaums lassen sich Datenpunkte einer Person und einer Ehe bearbeiten und bestehende Quellen zuordnen;
-  neue Quellen anlegen geht nur in der Verwaltung.
+- Im Panel des Stammbaums angelegte Quellen haben nur einen Titel (und ggf. eine übergeordnete Quelle); Link,
+  Beschreibung und Datei kommen in der Verwaltung dazu.
 - Orte sind Freitext, keine eigenen Einträge: „wer wohnte wann unter derselben Adresse“ geht noch nicht.
 - Adressbücher werden Eintrag für Eintrag erfasst; eine Schnellerfassung (ein Jahrgang, mehrere Personen) fehlt.
 
