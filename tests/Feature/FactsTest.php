@@ -289,4 +289,36 @@ class FactsTest extends TestCase
         $this->putJson("/people/{$person->id}/facts", ['removed' => [], 'facts' => [$row($birth, ['sources' => [999]])]])
             ->assertJsonValidationErrors('facts.0.sources.0');
     }
+
+    public function test_the_panel_edits_the_data_points_of_a_marriage(): void
+    {
+        $family = Family::create(['partner1_id' => Person::create()->id, 'partner2_id' => Person::create()->id]);
+        $family->addFacts([['type' => 'marriage', 'date' => '1912', 'place' => 'Köln']]);
+        $marriage = $family->facts()->sole();
+        $source = Source::factory()->create();
+        $marriage->sources()->attach($source);
+        $other = Family::create();
+        $other->addFacts([['type' => 'divorce', 'date' => '1930']]);
+
+        $this->putJson("/families/{$family->id}/facts", ['facts' => [], 'removed' => []])->assertUnauthorized();
+        $this->actingAs(User::factory()->create());
+        $this->putJson("/families/{$family->id}/facts", ['removed' => [], 'facts' => [
+            ['id' => $marriage->id, 'type' => 'marriage', 'date' => '12.05.1912', 'place' => 'Köln', 'status' => 'proven', 'is_primary' => true],
+            ['type' => 'church_marriage', 'date' => '1912', 'place' => 'St. Ursula', 'status' => 'hint', 'sources' => [$source->id]],
+        ]])->assertOk()
+            ->assertJsonPath('date', '12.05.1912')
+            ->assertJsonPath('p1', $family->partner1_id)
+            ->assertJsonPath('facts.0.values.0.sources', [$source->id]);
+
+        $family->refresh();
+        $this->assertSame('12.05.1912', $family->marriage_date, 'the cached column follows');
+        $this->assertSame([$source->id], $marriage->sources()->pluck('sources.id')->all(), 'a row sent without sources keeps them');
+        $this->assertSame([$source->id], $family->facts()->where('type', 'church_marriage')->sole()->sources()->pluck('sources.id')->all());
+
+        $this->putJson("/families/{$family->id}/facts", ['removed' => [], 'facts' => [['type' => 'birth', 'date' => '1888', 'status' => 'unchecked']]])
+            ->assertJsonValidationErrors('facts.0.type');
+        $this->putJson("/families/{$family->id}/facts", ['facts' => [], 'removed' => [$other->facts()->sole()->id]])
+            ->assertJsonValidationErrors('removed.0');
+        $this->assertSame(1, $other->facts()->count(), 'another family\'s data point is never touched');
+    }
 }

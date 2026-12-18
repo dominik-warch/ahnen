@@ -1,6 +1,6 @@
 import { createOverview } from './overview';
 
-const { people, families, sources, factTypes } = JSON.parse(document.getElementById('tree-data').textContent);
+const { people, families, sources, factTypes, familyFactTypes } = JSON.parse(document.getElementById('tree-data').textContent);
 const csrf = document.querySelector('meta[name=csrf-token]').content;
 const GENERATIONS = 4;
 
@@ -14,7 +14,7 @@ const initial = Number(params.get('p'));
 let focusId = people[initial] ? initial : Number(Object.keys(people)[0]);
 let mode = params.get('v') === 'gesamt' ? 'gesamt' : 'tafel';
 let editing = false; // the notes
-let editingFacts = false;
+let editingFacts = null; // whose data points the editor holds: { kind: 'people' | 'families', id }
 let removedFacts = []; // ids taken out in the open editor
 // orientation is a per-viewer preference, not part of the shared link
 const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -109,9 +109,10 @@ const group = (title, body) => body ? `<section class="group"><h2>${title}</h2>$
 
 // ---------- data point editor: one card per data point, saved as the person's whole list ----------
 const options = (pairs, selected) => pairs.map(([value, label]) => `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label)}</option>`).join('');
-const factCard = (v = { type: 'residence', status: 'unchecked', sources: [] }) => `<fieldset class="fe" data-fact-id="${v.id ?? ''}">
+const forFamily = () => editingFacts?.kind === 'families';
+const factCard = (v = { type: forFamily() ? 'marriage' : 'residence', status: 'unchecked', sources: [] }) => `<fieldset class="fe" data-fact-id="${v.id ?? ''}">
         <div class="fe-head">
-            <select name="type" aria-label="Art">${options(Object.entries(factTypes), v.type)}</select>
+            <select name="type" aria-label="Art">${options(Object.entries(forFamily() ? familyFactTypes : factTypes), v.type)}</select>
             <select name="status" aria-label="Beleg">${options(Object.entries(STATUS).map(([k, [, label]]) => [k, label]), v.status)}</select>
             <button type="button" class="fe-del" data-action="fact-remove" aria-label="Datenpunkt entfernen" title="Entfernen">✕</button>
         </div>
@@ -154,9 +155,12 @@ function renderPanel() {
     const unions = unionsOf(p.id).map((f) => {
         const partner = people[f.p1 === p.id ? f.p2 : f.p1];
         const kids = chips(f.children.map((c) => people[c]));
+        const meta = editingFacts?.kind === 'families' && editingFacts.id === f.id
+            ? factEditor(f.facts)
+            : `<div class="union-meta">${factList(f.facts)}${editingFacts ? '' : `<button class="link-btn" data-action="facts-edit" data-family="${f.id}">Heirat bearbeiten</button>`}</div>`;
         return `<div class="union">
             ${partner ? chip(partner) : '<span class="muted">Partner unbekannt</span>'}
-            ${f.facts?.length ? `<div class="union-meta">${factList(f.facts)}</div>` : ''}
+            ${meta}
             ${kids ? `<div class="chips kids">${kids}</div>` : ''}
         </div>`;
     }).join('');
@@ -177,7 +181,7 @@ function renderPanel() {
             <h1>${esc(p.surname ?? '(unbekannt)')}</h1>
             ${p.occupation ? `<p class="muted">${esc(p.occupation)}</p>` : ''}
         </header>
-        ${editingFacts ? factEditor(p.facts) : `${factList(p.facts)}<button class="btn" data-action="facts-edit">Datenpunkte bearbeiten <kbd>d</kbd></button>`}
+        ${editingFacts?.kind === 'people' ? factEditor(p.facts) : `${factList(p.facts)}${editingFacts ? '' : '<button class="btn" data-action="facts-edit">Datenpunkte bearbeiten <kbd>d</kbd></button>'}`}
         ${group('Eltern', parentChips(p))}
         ${group('Partner & Kinder', unions)}
         ${group('Geschwister', wrapChips(siblingsOf(p)))}
@@ -223,7 +227,8 @@ function render({ center = true } = {}) {
 function go(id, { push = true, center = true } = {}) {
     if (!people[id] || id === focusId) return;
     focusId = id;
-    editing = editingFacts = false;
+    editing = false;
+    editingFacts = null;
     if (push) history.pushState({ id, mode }, '', url());
     render({ center });
 }
@@ -263,7 +268,9 @@ async function saveNotes() {
 /** Sends only what changed in the editor: data points added or corrected elsewhere since the page loaded stay as they are. */
 async function saveFacts() {
     const FIELDS = ['type', 'status', 'value', 'date', 'place', 'note'];
-    const loaded = new Map((people[focusId].facts ?? []).flatMap((f) => f.values.map((v) => [v.id, { ...v, type: f.type }])));
+    const { kind, id } = editingFacts;
+    const store = kind === 'people' ? people : families;
+    const loaded = new Map((store[id].facts ?? []).flatMap((f) => f.values.map((v) => [v.id, { ...v, type: f.type }])));
     const sameSources = (a, b) => [...a].sort().join() === [...b].sort().join();
     const changed = (row) => {
         const before = loaded.get(row.id);
@@ -278,7 +285,7 @@ async function saveFacts() {
     })).filter(changed)
         // unchanged sources are left out, so the server keeps any attached elsewhere since the page loaded
         .map((row) => (row.id && sameSources(loaded.get(row.id).sources, row.sources) ? { ...row, sources: undefined } : row));
-    const res = await fetch(`/people/${focusId}/facts`, {
+    const res = await fetch(`/${kind}/${id}/facts`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
         body: JSON.stringify({ facts, removed: removedFacts }),
@@ -289,8 +296,8 @@ async function saveFacts() {
         alert(`Speichern fehlgeschlagen (${reason ?? res.status}). Die Eingaben bleiben stehen.`);
         return;
     }
-    people[focusId] = await res.json();
-    editingFacts = false;
+    store[id] = await res.json();
+    editingFacts = null;
     overview?.redraw(); // names and dates are on the cards too
     render({ center: false });
 }
@@ -350,7 +357,12 @@ document.addEventListener('click', (e) => {
     const action = target.dataset.action;
     if (action === 'edit' || action === 'cancel') { editing = action === 'edit'; renderPanel(); }
     if (action === 'save') saveNotes();
-    if (action === 'facts-edit' || action === 'facts-cancel') { editingFacts = action === 'facts-edit'; removedFacts = []; renderPanel(); }
+    if (action === 'facts-edit' || action === 'facts-cancel') {
+        const family = Number(target.dataset.family);
+        editingFacts = action === 'facts-cancel' ? null : family ? { kind: 'families', id: family } : { kind: 'people', id: focusId };
+        removedFacts = [];
+        renderPanel();
+    }
     if (action === 'facts-save') saveFacts();
     if (action === 'fact-remove') {
         const card = target.closest('.fe');
@@ -375,7 +387,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (e.target.closest('.fact-editor')) {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveFacts();
-        if (e.key === 'Escape') { editingFacts = false; renderPanel(); }
+        if (e.key === 'Escape') { editingFacts = null; renderPanel(); }
         return;
     }
     if (e.target.matches('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -385,7 +397,7 @@ document.addEventListener('keydown', (e) => {
     else if (e.key === (dir === 'v' ? 'ArrowUp' : 'ArrowRight')) { e.preventDefault(); go((e.shiftKey ? mo : fa)?.id); }
     else if (e.key === (dir === 'v' ? 'ArrowDown' : 'ArrowLeft')) { e.preventDefault(); go(childrenOf(p.id)[0]?.id); }
     else if (e.key === 'e') { e.preventDefault(); editing = true; renderPanel(); }
-    else if (e.key === 'd') { e.preventDefault(); editingFacts = true; removedFacts = []; renderPanel(); }
+    else if (e.key === 'd' && !editingFacts) { e.preventDefault(); editingFacts = { kind: 'people', id: focusId }; removedFacts = []; renderPanel(); }
     else if (e.key === 'g') setMode(mode === 'gesamt' ? 'tafel' : 'gesamt');
     else if (e.key === 'o') setDir(dir === 'v' ? 'h' : 'v');
     else if (mode === 'gesamt' && e.key === '0') overview.fit();

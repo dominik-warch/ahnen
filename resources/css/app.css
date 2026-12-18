@@ -240,6 +240,9 @@ kbd {
 .chip.sex-f::before { background: var(--f); }
 .union + .union { margin-top: 1rem; }
 .union-meta { font-size: .8rem; color: var(--muted); margin: .35rem 0 0 .2rem; }
+.union-meta .link-btn { margin-top: .25rem; font-size: .75rem; color: var(--muted); cursor: pointer; }
+.union-meta .link-btn:hover { color: var(--accent); }
+.union .fact-editor { margin-top: .5rem; }
 .kids { margin: .5rem 0 0 1rem; padding-left: .75rem; border-left: 1px solid var(--line); }
 
 .notes { font-size: .9rem; line-height: 1.6; margin-bottom: .8rem; overflow-wrap: anywhere; }

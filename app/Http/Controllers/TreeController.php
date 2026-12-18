@@ -21,15 +21,7 @@ class TreeController extends Controller
     {
         // Whole tree goes inline into the page: a few hundred people is tiny, and navigation then needs no requests.
         $people = Person::with('facts.sources:id')->get()->mapWithKeys(fn (Person $p) => [$p->id => $this->personJson($p)]);
-        $families = Family::with('children:id,parent_family_id', 'facts.sources:id')->get()->mapWithKeys(fn (Family $f) => [$f->id => [
-            'id' => $f->id,
-            'p1' => $f->partner1_id,
-            'p2' => $f->partner2_id,
-            'date' => $f->marriage_date,
-            'place' => $f->marriage_place,
-            'children' => $f->children->pluck('id'),
-            'facts' => $this->factsJson($f),
-        ]]);
+        $families = Family::with('children:id,parent_family_id', 'facts.sources:id')->get()->mapWithKeys(fn (Family $f) => [$f->id => $this->familyJson($f)]);
         $sources = Source::all();
         $sources->each(fn (Source $s) => $s->setRelation('parent', $sources->find($s->parent_id))); // paths without a query per level
         $sources = $sources->mapWithKeys(fn (Source $s) => [$s->id => [
@@ -42,7 +34,7 @@ class TreeController extends Controller
         ]]);
 
         return view('tree', ['data' => ['people' => $people, 'families' => $families, 'sources' => $sources,
-            'factTypes' => FactType::options(false)]]);
+            'factTypes' => FactType::options(false), 'familyFactTypes' => FactType::options(true)]]);
     }
 
     /** @return array<string, mixed> */
@@ -53,22 +45,37 @@ class TreeController extends Controller
         return $this->personJson($person);
     }
 
-    /**
-     * What the panel's editor changed: rows with an id are updated, rows without one are created, ids in "removed"
-     * are deleted. A row's sources are set only when it brings them; otherwise they stay. Nothing else is written, so data points added or corrected elsewhere
-     * since the page loaded stay. A row with nothing in it is dropped (an existing one: deleted).
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public function updateFacts(Request $request, Person $person): array
     {
-        $own = $person->facts()->pluck('id');
+        $this->writeFacts($request, $person);
+
+        return $this->personJson($person->fresh()->load('facts.sources:id'));
+    }
+
+    /** @return array<string, mixed> */
+    public function updateFamilyFacts(Request $request, Family $family): array
+    {
+        $this->writeFacts($request, $family);
+
+        return $this->familyJson($family->fresh()->load('children:id,parent_family_id', 'facts.sources:id'));
+    }
+
+    /**
+     * What the panel's editor changed: rows with an id are updated, rows without one are created, ids in "removed"
+     * are deleted. A row's sources are set only when it brings them; otherwise they stay. Nothing else is written,
+     * so data points added or corrected elsewhere since the page loaded stay. A row with nothing in it is dropped
+     * (an existing one: deleted).
+     */
+    private function writeFacts(Request $request, Person|Family $subject): void
+    {
+        $own = $subject->facts()->pluck('id');
         $data = $request->validate([
             'facts' => ['present', 'array'],
             'removed' => ['present', 'array'],
             'removed.*' => ['integer', Rule::in($own)],
             'facts.*.id' => ['nullable', 'integer', Rule::in($own)],
-            'facts.*.type' => ['required', Rule::in(array_keys(FactType::options(false)))],
+            'facts.*.type' => ['required', Rule::in(array_keys(FactType::options($subject instanceof Family)))],
             'facts.*.value' => ['nullable', 'string', 'max:255'],
             'facts.*.date' => ['nullable', 'string', 'max:255'],
             'facts.*.place' => ['nullable', 'string', 'max:255'],
@@ -81,8 +88,8 @@ class TreeController extends Controller
         [$rows, $emptied] = collect($data['facts'])->partition(fn (array $row): bool => filled($row['value'] ?? null) || filled($row['date'] ?? null) || filled($row['place'] ?? null));
         $removed = collect($data['removed'])->merge($emptied->pluck('id')->filter());
 
-        DB::transaction(function () use ($person, $rows, $removed): void {
-            $person->facts()->whereIn('id', $removed)->get()->each->delete(); // one by one: keeps the cached columns in step
+        DB::transaction(function () use ($subject, $rows, $removed): void {
+            $subject->facts()->whereIn('id', $removed)->get()->each->delete(); // one by one: keeps the cached columns in step
             foreach ($rows as $row) {
                 $attributes = [
                     'type' => $row['type'],
@@ -93,14 +100,12 @@ class TreeController extends Controller
                     'note' => $row['note'] ?? null ?: null,
                     'is_primary' => (bool) ($row['is_primary'] ?? false),
                 ];
-                $fact = filled($row['id'] ?? null) ? tap($person->facts()->findOrFail($row['id']))->update($attributes) : $person->facts()->create($attributes);
+                $fact = filled($row['id'] ?? null) ? tap($subject->facts()->findOrFail($row['id']))->update($attributes) : $subject->facts()->create($attributes);
                 if (array_key_exists('sources', $row)) {
                     $fact->sources()->sync($row['sources']);
                 }
             }
         });
-
-        return $this->personJson($person->fresh()->load('facts.sources:id'));
     }
 
     /**
@@ -139,6 +144,20 @@ class TreeController extends Controller
                 ];
             })
             ->filter()->values()->all();
+    }
+
+    /** @return array<string, mixed> */
+    private function familyJson(Family $f): array
+    {
+        return [
+            'id' => $f->id,
+            'p1' => $f->partner1_id,
+            'p2' => $f->partner2_id,
+            'date' => $f->marriage_date,
+            'place' => $f->marriage_place,
+            'children' => $f->children->pluck('id'),
+            'facts' => $this->factsJson($f),
+        ];
     }
 
     /** @return array<string, mixed> */
